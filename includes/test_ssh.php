@@ -29,8 +29,10 @@
  * expected/maintenance/failure search patterns. Called from
  * servcheck_run_test() for tests of type 'ssh'.
  *
- * @param array $test The plugin_servcheck_test row describing the check
- *                    to run.
+ * @param array    $test      The plugin_servcheck_test row describing the check
+ *                            to run.
+ * @param int|null $phpseclib phpseclib major version to use; detected from
+ *                            Cacti's autoloader when null.
  *
  * @return array The check result: 'result' ('ok'/'error'), 'curl'
  *               (false), 'time', 'error', 'result_search', and 'start'.
@@ -42,7 +44,7 @@
  *                                    type, used when the test's
  *                                    hostname doesn't specify one.
  */
-function ssh_try(array $test): array {
+function ssh_try(array $test, ?int $phpseclib = null): array {
 	global $config, $service_types_ports;
 
 	require_once(__DIR__ . '/functions.php');
@@ -82,7 +84,7 @@ function ssh_try(array $test): array {
 	$timeout = (int) ($test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 2) : read_config_option('servcheck_test_max_duration'));
 
 	try {
-		$phpseclib = servcheck_phpseclib_version();
+		$phpseclib ??= servcheck_phpseclib_version();
 
 		if ($phpseclib === 0) {
 			$results['error'] = 'SSH requires phpseclib 3 or 4';

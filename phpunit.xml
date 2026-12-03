@@ -30,6 +30,7 @@
             <file>setup.php</file>
             <file>includes/arrays.php</file>
             <file>includes/functions.php</file>
+            <file>includes/test_ssh.php</file>
             <file>includes/database.php</file>
         </include>
     </source>

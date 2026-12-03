@@ -82,14 +82,22 @@ function ssh_try(array $test): array {
 	$timeout = $test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 2) : read_config_option('servcheck_test_max_duration');
 
 	try {
-		if ($service == 'command') {
-			$ssh = new \phpseclib3\Net\SSH2($parsed['host'], $parsed['port'] ?? $service_types_ports[$test['type']], $timeout);
-			$ssh->enableQuietMode();
+		// Use the SSH client and key loader from the same Cacti Composer installation.
+		if (class_exists(\phpseclib4\Net\SSH2::class)) {
+			$client_class = $service === 'command' ? \phpseclib4\Net\SSH2::class : \phpseclib4\Net\SFTP::class;
+			$key_loader   = \phpseclib4\Crypt\PublicKeyLoader::class;
 		} else {
-			$ssh = new \phpseclib3\Net\SFTP($parsed['host'], $parsed['port'] ?? $service_types_ports[$test['type']], $timeout);
-			$ssh->enableQuietMode();
+			$client_class = $service === 'command' ? \phpseclib3\Net\SSH2::class : \phpseclib3\Net\SFTP::class;
+			$key_loader   = \phpseclib3\Crypt\PublicKeyLoader::class;
 		}
 
+		if (!class_exists($client_class)) {
+			$results['error'] = 'SSH requires phpseclib 3 or 4';
+			return $results;
+		}
+
+		$ssh = new $client_class($parsed['host'], $parsed['port'] ?? $service_types_ports[$test['type']], $timeout);
+		$ssh->enableQuietMode();
 		$ssh->setTimeout($timeout);
 
 		if (!servcheck_load_credential($test, $cred, $credential, $cred_error)) {
@@ -129,11 +137,11 @@ function ssh_try(array $test): array {
 
 				try {
 					if (isset($credential['sshkey_passphrase'])) {
-						$key = \phpseclib3\Crypt\PublicKeyLoader::load(file_get_contents($keyfilename),$credential['sshkey_passphrase']);
+						$key = $key_loader::load(file_get_contents($keyfilename),$credential['sshkey_passphrase']);
 					} else {
-						$key = \phpseclib3\Crypt\PublicKeyLoader::load(file_get_contents($keyfilename));
+						$key = $key_loader::load(file_get_contents($keyfilename));
 					}
-				} catch (\phpseclib3\Exception\NoKeyLoadedException $e) {
+				} catch (\phpseclib3\Exception\NoKeyLoadedException | \phpseclib4\Exception\NoKeyLoadedException $e) {
 					cacti_log("ERROR: Failed to load SSH key (invalid format or wrong passphrase): " . $e->getMessage(), false, 'SERVCHECK');
 					$key = null;
 				} catch (\Throwable $e) {
@@ -159,11 +167,9 @@ function ssh_try(array $test): array {
 				if (!servcheck_network_call(static fn() => $ssh->login($credential['ssh_username'] ?? '', $key), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
 					servcheck_debug('Connection failed');
 
-					$errors = $ssh->getStdError();
-					servcheck_debug('Error: ' . clean_up_lines(var_export($errors, true)));
-
 					$results['result'] = 'error';
-					$results['error']  = $network_warning ?: $ssh->getLastError() ?: 'SSH authentication failed';
+					$results['error']  = $network_warning ?: servcheck_ssh_error($ssh, 'SSH authentication failed');
+					servcheck_debug('Error: ' . $results['error']);
 
 					return $results;
 				}
@@ -178,11 +184,9 @@ function ssh_try(array $test): array {
 			if (!servcheck_network_call(static fn() => $ssh->login($credential['username'] ?? '', $credential['password'] ?? ''), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
 				servcheck_debug('Connection failed');
 
-				$errors = $ssh->getStdError();
-				servcheck_debug('Error: ' . clean_up_lines(var_export($errors, true)));
-
 				$results['result'] = 'error';
-				$results['error']  = $network_warning ?: $ssh->getLastError() ?: 'SSH authentication failed';
+				$results['error']  = $network_warning ?: servcheck_ssh_error($ssh, 'SSH authentication failed');
+				servcheck_debug('Error: ' . $results['error']);
 
 				return $results;
 			}
@@ -192,16 +196,17 @@ function ssh_try(array $test): array {
 
 		$data = servcheck_network_call(static fn() => $service == 'command' ? $ssh->exec($test['ssh_command']) : $ssh->nlist($test['path']), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning);
 
-		if ($data === false || $ssh->isTimeout() || $network_warning !== '') {
-			$results['error'] = $network_warning ?: ($ssh->isTimeout() ? 'SSH operation timed out' : ($ssh->getLastError() ?: 'SSH operation failed'));
+		if ($data === false || $data === null || $ssh->isTimeout() || $network_warning !== '') {
+			$results['error'] = $network_warning ?: ($ssh->isTimeout() ? 'SSH operation timed out' : servcheck_ssh_error($ssh, 'SSH operation failed'));
 
 			return $results;
 		}
 
 		$data = is_array($data) ? implode("\n", $data) : (string) $data;
 
-		$errors = $ssh->getStdError();
-		servcheck_debug('Error: ' . clean_up_lines(var_export($errors, true)));
+		if ($service === 'command') {
+			servcheck_debug('Error: ' . clean_up_lines(var_export($ssh->getStdError(), true)));
+		}
 
 		servcheck_debug('Data: ' . clean_up_lines(var_export($data, true)));
 
@@ -232,4 +237,10 @@ function ssh_try(array $test): array {
 			}
 		}
 	}
+}
+
+/** phpseclib 3 exposes a transport diagnostic. Version 4 reports failures through exceptions. */
+function servcheck_ssh_error($ssh, string $fallback): string {
+	$message = method_exists($ssh, 'getLastError') ? $ssh->getLastError() : '';
+	return $message ?: $fallback;
 }

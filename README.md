@@ -83,7 +83,7 @@ SCP - try to login and download specific file
 SMB, SMBS - try to login and download specific file
 MQTT - try to subscribe topic or wait for any message and print result
 SNMP - get or walk specified OID and return answer
-SSH_COMMAND - ssh connect, run command and return output
+SSH_COMMAND runs a remote command. SSH_SFTP lists a remote directory. Both use the phpseclib 3 or 4 installation supplied by Cacti.
 REST API (Basic, API key, OAuth2/Bearer token and Cookie based authentication) - send the request with the selected
 authentication and return the response
 

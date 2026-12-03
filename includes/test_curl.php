@@ -272,8 +272,6 @@ function curl_try(array $test): array {
 	$results['curl_return'] = curl_errno($process);
 	$connection_error       = curl_error($process);
 
-	curl_close($process);
-
 	servcheck_debug('cURL error: ' . $results['curl_return']);
 
 	servcheck_debug('Result: ' . clean_up_lines(var_export($data, true)));

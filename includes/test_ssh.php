@@ -156,9 +156,7 @@ function ssh_try(array $test): array {
 					return $results;
 				}
 
-				if (!servcheck_network_call(static function () use ($ssh, $credential, $key) {
-					return $ssh->login($credential['ssh_username'] ?? '', $key);
-				}, ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
+				if (!servcheck_network_call(static fn() => $ssh->login($credential['ssh_username'] ?? '', $key), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
 					servcheck_debug('Connection failed');
 
 					$errors = $ssh->getStdError();
@@ -177,9 +175,7 @@ function ssh_try(array $test): array {
 				return $results;
 			}
 		} elseif (($cred['type'] ?? '') == 'userpass') {
-			if (!servcheck_network_call(static function () use ($ssh, $credential) {
-				return $ssh->login($credential['username'] ?? '', $credential['password'] ?? '');
-			}, ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
+			if (!servcheck_network_call(static fn() => $ssh->login($credential['username'] ?? '', $credential['password'] ?? ''), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning)) {
 				servcheck_debug('Connection failed');
 
 				$errors = $ssh->getStdError();
@@ -194,9 +190,7 @@ function ssh_try(array $test): array {
 
 		servcheck_debug('Connected, running command ' . $test['ssh_command']);
 
-		$data = servcheck_network_call(static function () use ($ssh, $service, $test) {
-			return $service == 'command' ? $ssh->exec($test['ssh_command']) : $ssh->nlist($test['path']);
-		}, ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning);
+		$data = servcheck_network_call(static fn() => $service == 'command' ? $ssh->exec($test['ssh_command']) : $ssh->nlist($test['path']), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning);
 
 		if ($data === false || $ssh->isTimeout() || $network_warning !== '') {
 			$results['error'] = $network_warning ?: ($ssh->isTimeout() ? 'SSH operation timed out' : ($ssh->getLastError() ?: 'SSH operation failed'));

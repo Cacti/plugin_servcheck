@@ -87,7 +87,7 @@ function dns_try(array $test): array {
 		if ($test['search_failed'] != '') {
 			servcheck_debug('Processing search_failed');
 
-			if (strpos($results['data'], $test['search_failed']) !== false) {
+			if (str_contains($results['data'], $test['search_failed'])) {
 				servcheck_debug('Search failed string success');
 				$results['result']        = 'ok';
 				$results['result_search'] = 'failed ok';
@@ -99,7 +99,7 @@ function dns_try(array $test): array {
 		servcheck_debug('Processing search');
 
 		if ($test['search'] != '') {
-			if (strpos($results['data'], $test['search']) !== false) {
+			if (str_contains($results['data'], $test['search'])) {
 				servcheck_debug('Search string success');
 				$results['result_search'] = 'ok';
 
@@ -114,7 +114,7 @@ function dns_try(array $test): array {
 		if ($test['search_maint'] != '') {
 			servcheck_debug('Processing search maint');
 
-			if (strpos($results['data'], $test['search_maint']) !== false) {
+			if (str_contains($results['data'], $test['search_maint'])) {
 				servcheck_debug('Search maint string success');
 				$results['result_search'] = 'maint ok';
 

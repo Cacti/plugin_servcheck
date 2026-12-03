@@ -47,7 +47,7 @@ if (function_exists('pcntl_signal')) {
 $dir = __DIR__;
 chdir($dir);
 
-if (strpos($dir, 'plugins') !== false) {
+if (str_contains($dir, 'plugins')) {
 	chdir('../../');
 }
 
@@ -644,7 +644,7 @@ function servcheck_run_test(array $test, bool $force): void {
 			putenv('SERVCHECK_POLLER=' . $test['poller_id']);
 			putenv('SERVCHECK_RESULT=' . $results['result']);
 			putenv('SERVCHECK_RESULT_SEARCH=' . $results['result_search']);
-			putenv('SERVCHECK_CERTIFICATE_EXPIRATION=' . (isset($test['expiry_date']) ? $test['expiry_date'] : 'Not tested or unknown '));
+			putenv('SERVCHECK_CERTIFICATE_EXPIRATION=' . ($test['expiry_date'] ?? 'Not tested or unknown '));
 
 			if (file_exists($command) && is_executable($command)) {
 				$output = [];
@@ -673,9 +673,7 @@ function servcheck_run_test(array $test, bool $force): void {
 	$sys_cpu   = ($usage_end['ru_stime.tv_sec'] + $usage_end['ru_stime.tv_usec']) - ($usage_start['ru_stime.tv_sec'] + $usage_start['ru_stime.tv_usec']);
 
 	if ($results['curl']) {
-		if (!isset($results['curl_return'])) {
-			$results['curl_return'] = 'N/A';
-		}
+		$results['curl_return'] ??= 'N/A';
 
 		$curl  = 'HTTP code: ' . $results['options']['http_code'] . ', DNS time: ' . round($results['options']['namelookup_time'], 3) . ', ';
 		$curl .= 'Conn. time: ' . round($results['options']['connect_time'],3) . ', Redir. time: ' . round($results['options']['redirect_time'], 3) . ', ';
@@ -691,9 +689,7 @@ function servcheck_run_test(array $test, bool $force): void {
 		$save_exp = $test['expiry_date'];
 	}
 
-	if (!isset($results['data'])) {
-		$results['data'] = '';
-	}
+	$results['data'] ??= '';
 
 	db_execute_prepared('INSERT INTO plugin_servcheck_log
 		(test_id, duration, last_check, cert_expire, result, error, result_search,

@@ -380,7 +380,7 @@ function servcheck_network_call(callable $operation, array $functions, &$warning
 	$previous = set_error_handler(
 		static function ($severity, $message, $file, $line) use ($functions, &$warning, &$previous) {
 			foreach ($functions as $function) {
-				if ($severity === E_WARNING && strpos($message, $function . '():') === 0) {
+				if ($severity === E_WARNING && str_starts_with($message, $function . '():')) {
 					if ($warning === '') {
 						$warning = $message;
 					}
@@ -473,7 +473,7 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 	if ($test['search_failed'] != '') {
 		servcheck_debug('Processing search_failed');
 
-		if (strpos($data, $test['search_failed']) !== false) {
+		if (str_contains($data, $test['search_failed'])) {
 			servcheck_debug('Search failed string success');
 			$results['result_search'] = 'failed ok';
 
@@ -484,7 +484,7 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 	servcheck_debug('Processing search');
 
 	if ($test['search'] != '') {
-		if (strpos($data, $test['search']) !== false) {
+		if (str_contains($data, $test['search'])) {
 			servcheck_debug('Search string success');
 			$results['result_search'] = 'ok';
 
@@ -500,7 +500,7 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 	if ($test['search_maint'] != '') {
 		servcheck_debug('Processing search maint');
 
-		if (strpos($data, $test['search_maint']) !== false) {
+		if (str_contains($data, $test['search_maint'])) {
 			servcheck_debug('Search maint string success');
 			$results['result_search'] = 'maint ok';
 

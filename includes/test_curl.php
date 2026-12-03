@@ -123,7 +123,7 @@ function curl_try(array $test): array {
 
 	// 'tls' is my service name/flag. I need remove it
 	// smtp = plaintext, smtps = encrypted on port 465, smtptls = plain + startls
-	if (strpos($service, 'tls') !== false) {
+	if (str_contains($service, 'tls')) {
 		$service = substr($service, 0, -3);
 	}
 
@@ -243,7 +243,7 @@ function curl_try(array $test): array {
 
 	$debug_options = $options;
 
-	foreach (array(CURLOPT_USERPWD, CURLOPT_PROXYUSERPWD) as $option) {
+	foreach ([CURLOPT_USERPWD, CURLOPT_PROXYUSERPWD] as $option) {
 		if (!empty($debug_options[$option])) {
 			$credentials = explode(':', $debug_options[$option], 2);
 			if (count($credentials) === 2) {
@@ -271,8 +271,6 @@ function curl_try(array $test): array {
 
 	$results['curl_return'] = curl_errno($process);
 	$connection_error       = curl_error($process);
-
-	curl_close($process);
 
 	servcheck_debug('cURL error: ' . $results['curl_return']);
 

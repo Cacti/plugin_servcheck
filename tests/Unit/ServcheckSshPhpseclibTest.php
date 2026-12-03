@@ -1,0 +1,150 @@
+<?php
+
+require_once dirname(__DIR__, 2) . '/includes/test_ssh.php';
+
+function servcheck_test_class_lookup(array $available): callable {
+	return static fn(string $class): bool => in_array($class, $available, true);
+}
+
+it('prefers phpseclib 3 when both versions are installed', function () {
+	expect(servcheck_phpseclib_version(servcheck_test_class_lookup([\phpseclib3\Net\SSH2::class, \phpseclib4\Net\SSH2::class])))->toBe(3);
+});
+
+it('uses phpseclib 4 when version 3 is not installed', function () {
+	expect(servcheck_phpseclib_version(servcheck_test_class_lookup([\phpseclib4\Net\SSH2::class])))->toBe(4);
+});
+
+it('reports no supported phpseclib when neither version is installed', function () {
+	expect(servcheck_phpseclib_version(servcheck_test_class_lookup([])))->toBe(0);
+});
+
+it('builds the SSH2 and SFTP clients from the phpseclib version Cacti loads', function () {
+	$version = servcheck_phpseclib_version();
+	if ($version === 0) {
+		$this->markTestSkipped('Cacti does not provide phpseclib');
+	}
+
+	expect(servcheck_ssh_client($version, 'command', '127.0.0.1', 22, 2))->toBeInstanceOf("phpseclib$version\\Net\\SSH2")
+		->and(servcheck_ssh_client($version, 'sftp', '127.0.0.1', 22, 2))->toBeInstanceOf("phpseclib$version\\Net\\SFTP");
+});
+
+it('loads private keys with and without a passphrase through the loaded phpseclib', function () {
+	$version = servcheck_phpseclib_version();
+	if ($version === 0) {
+		$this->markTestSkipped('Cacti does not provide phpseclib');
+	}
+
+	$ec  = "phpseclib$version\\Crypt\\EC";
+	$key = $ec::createKey('Ed25519');
+
+	expect(servcheck_ssh_load_key($version, $key->toString('OpenSSH'), null))->toBeInstanceOf("phpseclib$version\\Crypt\\Common\\PrivateKey")
+		->and(servcheck_ssh_load_key($version, $key->withPassword('fixture')->toString('PKCS8'), 'fixture'))->toBeInstanceOf("phpseclib$version\\Crypt\\Common\\PrivateKey");
+
+	expect(fn() => servcheck_ssh_load_key($version, 'not a key', null))->toThrow("phpseclib$version\\Exception\\NoKeyLoadedException");
+});
+
+it('reports the phpseclib 3 transport diagnostic', function () {
+	$client = new class {
+		public function getLastError(): string {
+			return 'Disconnected by server';
+		}
+	};
+
+	expect(servcheck_ssh_error($client, 3, 'SSH operation failed'))->toBe('Disconnected by server');
+});
+
+it('falls back to a generic diagnostic for phpseclib 4, which has no getLastError', function () {
+	expect(servcheck_ssh_error(new stdClass(), 4, 'SSH authentication failed'))->toBe('SSH authentication failed');
+});
+
+it('reports a missing phpseclib without attempting a connection', function () {
+	expect(ssh_try(['type' => 'ssh_command', 'hostname' => 'fixture.invalid:22', 'duration_trigger' => 2], 0)['error'])->toBe('SSH requires phpseclib 3 or 4');
+});
+
+it('runs commands and SFTP listings through the phpseclib version that Cacti does not ship', function () {
+	// Fixtures stand in for whichever version is absent, so both API paths run in one process.
+	$version = match (true) {
+		!class_exists(\phpseclib3\Net\SSH2::class) => 3,
+		!class_exists(\phpseclib4\Net\SSH2::class) => 4,
+		default                                    => 0,
+	};
+	if ($version === 0) {
+		$this->markTestSkipped('Both phpseclib versions are installed');
+	}
+
+	class_alias(ServcheckFixtureSshClient::class, "phpseclib$version\\Net\\SSH2");
+	class_alias(ServcheckFixtureSshClient::class, "phpseclib$version\\Net\\SFTP");
+	class_alias(ServcheckFixtureKeyLoader::class, "phpseclib$version\\Crypt\\PublicKeyLoader");
+	class_alias(ServcheckFixtureKeyError::class, "phpseclib$version\\Exception\\NoKeyLoadedException");
+
+	require_once dirname(__DIR__, 2) . '/includes/functions.php';
+
+	$saved = [$GLOBALS['__test_user_settings'] ?? null, $GLOBALS['__test_db_fetch_row_prepared_return'] ?? null, $GLOBALS['__test_db_fetch_cell_prepared_return'] ?? null];
+	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode(random_bytes(32));
+
+	$test = [
+		'hostname' => 'fixture.invalid:22', 'duration_trigger' => 2, 'cred_id' => 1,
+		'ssh_command' => 'fixture command', 'path' => '/fixture', 'search' => 'READY',
+		'search_failed' => '', 'search_maint' => '',
+	];
+	$password = bin2hex(random_bytes(12));
+	$records  = [
+		['userpass', ['username' => 'fixture', 'password' => $password], true],
+		['sshkey', ['ssh_username' => 'fixture', 'sshkey' => 'sample'], true],
+		['sshkey', ['ssh_username' => 'fixture', 'sshkey' => 'sample', 'sshkey_passphrase' => 'sample'], true],
+		['userpass', ['username' => 'denied', 'password' => $password], false],
+		['sshkey', ['ssh_username' => 'denied', 'sshkey' => 'sample'], false],
+		['sshkey', ['ssh_username' => 'fixture', 'sshkey' => 'bad format'], false],
+	];
+
+	try {
+		foreach ($records as [$type, $record, $valid]) {
+			$GLOBALS['__test_db_fetch_row_prepared_return']  = ['type' => $type];
+			$GLOBALS['__test_db_fetch_cell_prepared_return'] = servcheck_encrypt_credential($record);
+
+			foreach (['ssh_command', 'ssh_sftp'] as $protocol) {
+				$result = ssh_try($test + ['type' => $protocol], $version);
+
+				expect($result['result'])->toBe($valid ? 'ok' : 'error');
+				if ($valid) {
+					expect($result['data'])->toBe('READY');
+				} else {
+					expect($result['error'])->not->toBe('');
+				}
+			}
+		}
+
+		$GLOBALS['__test_db_fetch_row_prepared_return']  = ['type' => 'userpass'];
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = servcheck_encrypt_credential(['username' => 'fixture', 'password' => $password]);
+		$test['path'] = '/missing';
+
+		expect(ssh_try($test + ['type' => 'ssh_sftp'], $version)['error'])->toBe('SSH operation failed');
+	} finally {
+		[$GLOBALS['__test_user_settings'], $GLOBALS['__test_db_fetch_row_prepared_return'], $GLOBALS['__test_db_fetch_cell_prepared_return']] = $saved;
+	}
+});
+
+final class ServcheckFixtureKeyError extends RuntimeException {}
+
+final class ServcheckFixtureKeyLoader {
+	public static function load(string $data, string|false|null $passphrase = null): object {
+		if ($data !== 'sample') {
+			throw new ServcheckFixtureKeyError('Unrecognized fixture key');
+		}
+
+		return new stdClass();
+	}
+}
+
+final class ServcheckFixtureSshClient {
+	public function __construct(string $host, int $port, int $timeout) {}
+	public function enableQuietMode(): void {}
+	public function setTimeout(int $timeout): void {}
+	public function disconnect(): void {}
+	public function getStdError(): string { return ''; }
+	public function getLastError(): string { return ''; }
+	public function isTimeout(): bool { return false; }
+	public function login(string $user, $credential): bool { return $user === 'fixture'; }
+	public function exec(string $command): string { return 'READY'; }
+	public function nlist(string $path): array|false { return $path === '/fixture' ? ['READY'] : false; }
+}

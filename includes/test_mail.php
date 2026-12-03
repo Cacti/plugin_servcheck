@@ -177,7 +177,7 @@ function mail_try(array $test): array {
 				send($fp, 'STARTTLS');
 				$xdata = read_response($fp); // starttls respond
 
-				if (strpos($xdata, '220') !== 0) {
+				if (!str_starts_with($xdata, '220')) {
 					$results['result'] = 'error';
 					$results['error']  = 'Server refused STARTTLS command';
 
@@ -474,9 +474,7 @@ function servcheck_mail_io(callable $operation, array $functions) {
 function servcheck_mail_enable_crypto($fp): bool {
 	$method = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
 
-	return (bool) servcheck_mail_io(static function () use ($fp, $method) {
-		return stream_socket_enable_crypto($fp, true, $method);
-	}, ['stream_socket_enable_crypto']);
+	return (bool) servcheck_mail_io(static fn() => stream_socket_enable_crypto($fp, true, $method), ['stream_socket_enable_crypto']);
 }
 
 /**
@@ -505,9 +503,7 @@ function servcheck_mail_cert_expiry($fp, array &$results): void {
  * @return string|false A response line, or false on end of stream.
  */
 function servcheck_mail_read($fp) {
-	$line = servcheck_mail_io(static function () use ($fp) {
-		return fgets($fp);
-	}, ['fgets']);
+	$line = servcheck_mail_io(static fn() => fgets($fp), ['fgets']);
 	$status = stream_get_meta_data($fp);
 
 	if (!empty($status['timed_out'])) {
@@ -530,9 +526,7 @@ function servcheck_mail_read($fp) {
  */
 function send($fp, string $cmd): void {
 	$command = $cmd . "\r\n";
-	$written = servcheck_mail_io(static function () use ($fp, $command) {
-		return fwrite($fp, $command);
-	}, ['fwrite']);
+	$written = servcheck_mail_io(static fn() => fwrite($fp, $command), ['fwrite']);
 
 	if ($written !== strlen($command)) {
 		throw new \RuntimeException('Cannot send command to mail server');
@@ -592,7 +586,7 @@ function read_response_imap($fp, string $tag = 'A001'): string {
 
 		$response .= $line;
 
-		if (strpos($line, $tag) === 0) {
+		if (str_starts_with($line, $tag)) {
 			break;
 		}
 	}

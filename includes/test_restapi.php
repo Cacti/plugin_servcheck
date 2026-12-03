@@ -234,7 +234,6 @@ function restapi_try(array $test): array {
 
 					$header_size = curl_getinfo($process, CURLINFO_HEADER_SIZE);
 					$login_info = curl_getinfo($process);
-					curl_close($process);
 					$process = null;
 
 					$header      = substr($response, 0, $header_size);
@@ -369,7 +368,6 @@ function restapi_try(array $test): array {
 
 				$response = str_replace(["'", '\\'], [''], (string) $response);
 
-				curl_close($process);
 				$process = null;
 
 				// preparing query to protected restapi
@@ -429,10 +427,6 @@ function restapi_try(array $test): array {
 
 		return servcheck_evaluate_search($test, $data, $results);
 	} finally {
-		if ($process !== null && $process !== false) {
-			curl_close($process);
-		}
-
 		if ($cookie_file !== null && $cookie_file !== false && file_exists($cookie_file)) {
 			unlink($cookie_file);
 		}

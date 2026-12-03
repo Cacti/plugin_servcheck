@@ -6,6 +6,8 @@ installation guidance and source-checked behavior.
 --- develop ---
 
 * dev: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
+* compat: Replace constructs deprecated in PHP 8.5 (the no-op `curl_close()` calls in the service check tests); the replacements also run on PHP 8.2
+* compat: Detect whether Cacti provides phpseclib 3 or 4 and call the matching SSH, SFTP and key loader API, preferring phpseclib 3 when both are installed
 * issue#146: Clean up multiline backslash escapes, unclosed `<i>` tag, typos, and singular/plural forms in `includes/arrays.php`, `servcheck_credential.php`, `servcheck_test.php`, `servcheck_ca.php`, and `servcheck_proxy.php`, give the plugin-owned strings in those files the `servcheck` text domain, fix the Clear statistics and Clear log button titles that read 'Duplicate item', regenerate `locales/po/cacti.pot` to include the certificate-expiry interval strings from `setup.php`, and move the repeated bulk action confirmation markup in `servcheck_test.php`, `servcheck_credential.php`, `servcheck_ca.php`, and `servcheck_proxy.php` into `servcheck_render_action_confirm()` with no behavior change, to keep new-code duplication under the project's quality gate
 * dev: Run the CI poller with the shared runner group so RRD files and structured directories pass permission verification
 * feature: Add an option to set the interval of email notification instead of once daily, however, send the email notification everyday if the certificate expiry date is passed

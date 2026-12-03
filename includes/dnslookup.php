@@ -123,9 +123,7 @@ class dnslookup {
 
 		try {
 			stream_set_timeout($socket, $timeout);
-			$written = servcheck_network_call(static function () use ($socket, $packet) {
-				return fwrite($socket, $packet);
-			}, ['fwrite'], $warning);
+			$written = servcheck_network_call(static fn() => fwrite($socket, $packet), ['fwrite'], $warning);
 
 			if ($written !== strlen($packet)) {
 				$this->error = $warning ?: 'Cannot send DNS request';
@@ -133,9 +131,7 @@ class dnslookup {
 				return false;
 			}
 
-			$this->dns_reply = servcheck_network_call(static function () use ($socket) {
-				return fread($socket, 512);
-			}, ['fread'], $warning);
+			$this->dns_reply = servcheck_network_call(static fn() => fread($socket, 512), ['fread'], $warning);
 			$socket_status = stream_get_meta_data($socket);
 		} finally {
 			fclose($socket);
@@ -177,31 +173,14 @@ class dnslookup {
 		$rcode = ord($this->dns_reply[3]) & 0x0f;
 
 		if ($rcode != 0) {
-			switch ($rcode) {
-				case 1:
-					$this->error = 'DNS server returned FORMERR';
-					break;
-
-				case 2:
-					$this->error = 'DNS server returned SERVFAIL';
-					break;
-
-				case 3:
-					$this->error = 'DNS name does not exist';
-					break;
-
-				case 4:
-					$this->error = 'DNS server does not support this query';
-					break;
-
-				case 5:
-					$this->error = 'DNS server refused the query';
-					break;
-
-				default:
-					$this->error = 'DNS server returned an error';
-					break;
-			}
+			$this->error = match ($rcode) {
+				1 => 'DNS server returned FORMERR',
+				2 => 'DNS server returned SERVFAIL',
+				3 => 'DNS name does not exist',
+				4 => 'DNS server does not support this query',
+				5 => 'DNS server refused the query',
+				default => 'DNS server returned an error',
+			};
 
 			return false;
 		}

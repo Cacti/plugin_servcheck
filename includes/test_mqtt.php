@@ -124,7 +124,6 @@ function mqtt_try(array $test): array {
 
 	if ($file === false) {
 		cacti_log('Cannot create MQTT temporary stream');
-		curl_close($process);
 		$results['result'] = 'error';
 		$results['error']  = 'Cannot create temporary file';
 
@@ -170,7 +169,6 @@ function mqtt_try(array $test): array {
 	servcheck_debug('Data: ' . clean_up_lines(var_export($data, true)));
 
 	$connection_error = curl_error($process);
-	curl_close($process);
 
 	// The callback deliberately aborts only after receiving a message.
 	if ($results['curl_return'] == CURLE_ABORTED_BY_CALLBACK && $results['data'] !== '') {

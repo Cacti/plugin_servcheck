@@ -357,6 +357,12 @@ if (!function_exists('input_validate_input_number')) {
 	}
 }
 
+if (!function_exists('clean_up_lines')) {
+	function clean_up_lines($text) {
+		return preg_replace('/\s*[\r\n]+\s*/', ' ', $text);
+	}
+}
+
 if (!function_exists('cacti_log')) {
 	function cacti_log($message, $also_print = false, $log_type = '', $level = 0) {
 		$args = func_get_args();

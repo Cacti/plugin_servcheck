@@ -109,14 +109,19 @@ it('groups check types into protocol families', function () {
 		->and(servcheck_fleet_family_label('gopher'))->toBe('Other');
 });
 
-it('reports whether a check would notify anyone', function (array $test, string $expected) {
-	expect(servcheck_fleet_alerting($test))->toBe($expected);
+it('reports whether a check would notify anyone, by the rules the poller sends with', function (array $test, bool $suppressed, string $expected) {
+	$recipients = ['suppressed' => $suppressed, 'accounts' => [3 => true], 'lists' => [2 => true]];
+
+	expect(servcheck_fleet_alerting($test, $recipients))->toBe($expected);
 })->with([
-	[['notify' => '', 'notify_accounts' => '1'], 'off'],
-	[['notify' => 'on', 'notify_accounts' => '', 'notify_list' => 0, 'notify_extra' => ' '], 'no_recipients'],
-	[['notify' => 'on', 'notify_accounts' => '3,4'], 'notifies'],
-	[['notify' => 'on', 'notify_list' => 2], 'notifies'],
-	[['notify' => 'on', 'notify_extra' => 'ops@example.com'], 'notifies'],
+	'check notifications off'    => [['notify' => '', 'notify_accounts' => '3'], false, 'off'],
+	'disabled globally'          => [['notify' => 'on', 'notify_accounts' => '3'], true, 'off'],
+	'no recipient at all'        => [['notify' => 'on', 'notify_accounts' => '', 'notify_list' => 0, 'notify_extra' => ' , '], false, 'no_recipients'],
+	'account without an email'   => [['notify' => 'on', 'notify_accounts' => '7'], false, 'no_recipients'],
+	'account with an email'      => [['notify' => 'on', 'notify_accounts' => '7,3'], false, 'notifies'],
+	'list unknown or Thold gone' => [['notify' => 'on', 'notify_list' => 9], false, 'no_recipients'],
+	'list with addresses'        => [['notify' => 'on', 'notify_list' => 2], false, 'notifies'],
+	'extra address'              => [['notify' => 'on', 'notify_extra' => 'ops@example.com'], false, 'notifies'],
 ]);
 
 it('buckets certificates by days to expiry', function () {
@@ -170,13 +175,24 @@ it('rounds a scale up to 1, 2 or 5 times a power of ten', function () {
 });
 
 it('spreads bucketed rows over the timespan, leaving empty buckets as gaps', function () {
-	$series = servcheck_fleet_series([['bucket' => 0, 'avg' => '0.25'], ['bucket' => 23, 'avg' => '1.5'], ['bucket' => 24, 'avg' => '9']], 'avg');
+	$series = servcheck_fleet_series([['bucket' => 0, 'avg' => '0.25'], ['bucket' => 23, 'avg' => '1.5'], ['bucket' => 24, 'avg' => '9']], 'avg', null, SERVCHECK_DASH_BUCKETS);
 
 	expect($series)->toHaveCount(SERVCHECK_DASH_BUCKETS)
 		->and($series[0])->toBe(0.25)
 		->and($series[1])->toBeNull()
 		->and($series[23])->toBe(1.5)
-		->and(servcheck_fleet_series([], 'bad', 0)[5])->toBe(0);
+		->and(servcheck_fleet_series([], 'bad', 0, 10)[5])->toBe(0);
+});
+
+it('compares with the previous timespan only while the log still holds it', function () {
+	$now  = 1_000_000_000;
+	$week = ['begin' => $now - 7 * 86400, 'end' => $now];
+	$day  = ['begin' => $now - 86400, 'end' => $now];
+
+	expect(servcheck_fleet_previous_logged($week, 8, $now))->toBeFalse()
+		->and(servcheck_fleet_previous_logged($week, 0, $now))->toBeTrue()
+		->and(servcheck_fleet_previous_logged($day, 7, $now))->toBeTrue()
+		->and(servcheck_fleet_previous_logged($day, 1, $now))->toBeFalse();
 });
 
 it('describes the timespan and warns when it reaches past the log retention', function () {
@@ -195,9 +211,13 @@ it('describes the timespan and warns when it reaches past the log retention', fu
 		->and(servcheck_fleet_live_hint('Checks per protocol'))->toBe('Checks per protocol · now');
 });
 
-it('sizes trend buckets to split the timespan evenly', function () {
-	expect(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 86400]))->toBe(3600)
+it('sizes trend buckets so none reaches past the end of the timespan', function () {
+	expect(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 86400]))->toBe(SERVCHECK_DASH_BUCKETS)
+		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 86400]))->toBe(3600)
+		->and(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 600]))->toBe(10)
 		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 600]))->toBe(60)
+		->and(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 90]))->toBe(1)
+		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 90]))->toBe(90)
 		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 86400]))->toBe('%s h')
 		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 3600]))->toBe('%s min')
 		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 60 * 86400]))->toBe('%s d');
@@ -251,6 +271,7 @@ it('draws the trend charts without core helpers', function () {
 
 	$columns = servcheck_dash_columns([0, 2, null, 4], 'Failed runs per 1 hour', 'down');
 	$lines   = servcheck_dash_multiline([['values' => [1, 2, 3], 'label' => 'api'], ['values' => [null, 5], 'label' => 'one sample']], 'Response time');
+	$gapped  = servcheck_dash_multiline([['values' => [1, 2, null, 4, 5, null, 7], 'label' => 'gapped']], 'Response time');
 	$spark   = servcheck_dash_sparkline([1, 3, 2], 'Failed runs of api', 'down');
 
 	expect($columns)->toContain('aria-label="Failed runs per 1 hour"')
@@ -258,6 +279,8 @@ it('draws the trend charts without core helpers', function () {
 		->and(servcheck_dash_columns([], 'Nothing', 'up'))->toContain('ccCols--empty')
 		->and(substr_count($lines, '<polyline'))->toBe(1)
 		->and($lines)->toContain('>api</span>')->not->toContain('one sample')
+		->and(substr_count($gapped, '<polyline'))->toBe(2)
+		->and(servcheck_dash_runs([0 => 1.0, 1 => 2.0, 3 => 4.0]))->toBe([[0 => 1.0, 1 => 2.0], [3 => 4.0]])
 		->and(servcheck_dash_multiline([], 'Nothing'))->toContain('ccSpark--empty')
 		->and($spark)->toContain('ccSparkArea--down')
 		->and(servcheck_dash_sparkline([1], 'One', 'up'))->toContain('ccSpark--empty');

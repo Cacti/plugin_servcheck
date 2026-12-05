@@ -369,24 +369,75 @@ function servcheck_fleet_family_label(string $family): string {
 }
 
 /**
- * Whether a service check would notify anyone when it fails: notifications
- * are on and it has at least one recipient (Cacti accounts, a notification
- * list or extra addresses).
+ * Whether a service check would notify anyone when it fails, by the rules the
+ * poller sends with (servcheck_process.php): notifications are not disabled
+ * globally, the check's own notifications are on, and at least one recipient
+ * resolves to an address: a Cacti account with an email address, a Thold
+ * notification list with addresses (only while Thold is installed), or an
+ * extra address.
  *
- * @param array $test A plugin_servcheck_test row.
+ * @param array $test       A plugin_servcheck_test row.
+ * @param array $recipients A servcheck_fleet_recipients() value.
  *
  * @return string 'notifies', 'no_recipients' or 'off'.
  */
-function servcheck_fleet_alerting(array $test): string {
-	if (($test['notify'] ?? '') === '') {
+function servcheck_fleet_alerting(array $test, array $recipients): string {
+	if ($recipients['suppressed'] || ($test['notify'] ?? '') === '') {
 		return 'off';
 	}
 
-	if (trim((string) ($test['notify_accounts'] ?? '')) !== '' || (int) ($test['notify_list'] ?? 0) > 0 || trim((string) ($test['notify_extra'] ?? '')) !== '') {
+	foreach (explode(',', (string) ($test['notify_accounts'] ?? '')) as $account) {
+		if (isset($recipients['accounts'][(int) $account])) {
+			return 'notifies';
+		}
+	}
+
+	if (isset($recipients['lists'][(int) ($test['notify_list'] ?? 0)])) {
 		return 'notifies';
 	}
 
+	foreach (explode(',', (string) ($test['notify_extra'] ?? '')) as $address) {
+		if (trim($address) !== '') {
+			return 'notifies';
+		}
+	}
+
 	return 'no_recipients';
+}
+
+/**
+ * The recipients the poller can resolve: whether notifications are disabled
+ * globally, the Cacti accounts with an email address and, while Thold is
+ * installed, the notification lists with addresses. Memoized for the request.
+ *
+ * @return array{suppressed: bool, accounts: array<int, bool>, lists: array<int, bool>}
+ */
+function servcheck_fleet_recipients(): array {
+	static $recipients = null;
+
+	if ($recipients !== null) {
+		return $recipients;
+	}
+
+	$accounts = db_fetch_assoc("SELECT id
+		FROM user_auth
+		WHERE email_address != ''");
+
+	$lists = [];
+
+	if (api_plugin_installed('thold') && db_table_exists('plugin_notification_lists')) {
+		$lists = db_fetch_assoc("SELECT id
+			FROM plugin_notification_lists
+			WHERE emails != ''");
+	}
+
+	$recipients = [
+		'suppressed' => read_config_option('servcheck_disable_notification') == 'on',
+		'accounts'   => array_fill_keys(array_map('intval', array_column(is_array($accounts) ? $accounts : [], 'id')), true),
+		'lists'      => array_fill_keys(array_map('intval', array_column(is_array($lists) ? $lists : [], 'id')), true),
+	];
+
+	return $recipients;
 }
 
 /**
@@ -513,6 +564,19 @@ function servcheck_fleet_live_hint(string $measure): string {
 }
 
 /**
+ * The number of trend buckets for a timespan: SERVCHECK_DASH_BUCKETS, or one
+ * per minute for a timespan too short for that, so no bucket reaches past the
+ * end of the timespan.
+ *
+ * @param array $window A servcheck_fleet_window() value.
+ *
+ * @return int
+ */
+function servcheck_fleet_bucket_count(array $window): int {
+	return max(1, min(SERVCHECK_DASH_BUCKETS, intdiv($window['end'] - $window['begin'], 60)));
+}
+
+/**
  * The width of one trend bucket, in seconds.
  *
  * @param array $window A servcheck_fleet_window() value.
@@ -520,7 +584,7 @@ function servcheck_fleet_live_hint(string $measure): string {
  * @return int
  */
 function servcheck_fleet_bucket_seconds(array $window): int {
-	return max(60, (int) ceil(($window['end'] - $window['begin']) / SERVCHECK_DASH_BUCKETS));
+	return max(1, (int) ceil(($window['end'] - $window['begin']) / servcheck_fleet_bucket_count($window)));
 }
 
 /**
@@ -530,16 +594,17 @@ function servcheck_fleet_bucket_seconds(array $window): int {
  * @param array  $rows    Rows with a 'bucket' index and the value column.
  * @param string $column  The value column.
  * @param mixed  $missing The value of a bucket with no row.
+ * @param int    $count   The number of buckets (servcheck_fleet_bucket_count()).
  *
  * @return array The values, oldest first.
  */
-function servcheck_fleet_series(array $rows, string $column, $missing = null): array {
-	$series = array_fill(0, SERVCHECK_DASH_BUCKETS, $missing);
+function servcheck_fleet_series(array $rows, string $column, $missing, int $count): array {
+	$series = array_fill(0, $count, $missing);
 
 	foreach ($rows as $row) {
 		$bucket = (int) $row['bucket'];
 
-		if ($bucket >= 0 && $bucket < SERVCHECK_DASH_BUCKETS) {
+		if ($bucket >= 0 && $bucket < $count) {
 			$series[$bucket] = is_numeric($row[$column]) ? (float) $row[$column] : $missing;
 		}
 	}
@@ -877,11 +942,9 @@ function servcheck_fleet_body_health(int $site): string {
  * @return string
  */
 function servcheck_fleet_body_availability(int $site): string {
-	$window   = servcheck_fleet_window();
-	$length   = $window['end'] - $window['begin'];
-	$current  = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
-	$previous = servcheck_fleet_run_totals($site, $window['begin'] - $length, $window['begin']);
-	$pct      = servcheck_fleet_availability($current['ok'], $current['bad']);
+	$window  = servcheck_fleet_window();
+	$current = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+	$pct     = servcheck_fleet_availability($current['ok'], $current['bad']);
 
 	if ($pct === null) {
 		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
@@ -890,7 +953,7 @@ function servcheck_fleet_body_availability(int $site): string {
 	return servcheck_dash_gauge(servcheck_fleet_gauge_fill($pct), servcheck_dash_pct($pct),
 			__('%s runs', number_format_i18n($current['ok'] + $current['bad'], 0), 'servcheck'),
 			servcheck_fleet_availability_severity($pct), [90, 99])
-		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_dash_delta($current['bad'], $previous['bad']), false);
+		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($site, $window, $current['bad']), false);
 }
 
 /**
@@ -1097,11 +1160,12 @@ function servcheck_fleet_body_mix(int $site): string {
  * @return string
  */
 function servcheck_fleet_body_alerting(int $site): string {
-	$counts = ['notifies' => 0, 'no_recipients' => 0, 'off' => 0];
+	$counts     = ['notifies' => 0, 'no_recipients' => 0, 'off' => 0];
+	$recipients = servcheck_fleet_recipients();
 
 	foreach (servcheck_fleet_tests($site) as $test) {
 		if ($test['enabled'] === 'on') {
-			$counts[servcheck_fleet_alerting($test)]++;
+			$counts[servcheck_fleet_alerting($test, $recipients)]++;
 		}
 	}
 
@@ -1120,7 +1184,43 @@ function servcheck_fleet_body_alerting(int $site): string {
 			['count' => $counts['notifies'],      'severity' => 'up',   'label' => __('Notifies', 'servcheck')],
 			['count' => $counts['no_recipients'], 'severity' => 'down', 'label' => __('No recipients', 'servcheck')],
 			['count' => $counts['off'],           'severity' => 'none', 'label' => __('Notifications off', 'servcheck')],
-		]);
+		])
+		. ($recipients['suppressed'] ? '<p class="servcheckDashNote">' . __esc('Notifications are disabled for all service checks in the Servcheck settings.', 'servcheck') . '</p>' : '');
+}
+
+/**
+ * Whether the log still holds the whole timespan before the selected one, so
+ * a comparison with it is fair. With logs kept for eight days, Last Week's
+ * previous week is mostly pruned and would read as a sharp rise.
+ *
+ * @param array $window    A servcheck_fleet_window() value.
+ * @param int   $retention The log retention in days (0 keeps logs forever).
+ * @param int   $now       The current time.
+ *
+ * @return bool
+ */
+function servcheck_fleet_previous_logged(array $window, int $retention, int $now): bool {
+	return $retention <= 0 || 2 * $window['begin'] - $window['end'] >= $now - $retention * 86400;
+}
+
+/**
+ * The change in failed runs since the previous timespan, or null when the
+ * previous timespan is not fully logged or had no failures to compare with.
+ *
+ * @param int   $site    The Site scope.
+ * @param array $window  A servcheck_fleet_window() value.
+ * @param int   $current The failed runs in the timespan.
+ *
+ * @return float|null
+ */
+function servcheck_fleet_failure_delta(int $site, array $window, int $current): ?float {
+	if (!servcheck_fleet_previous_logged($window, servcheck_fleet_retention(), time())) {
+		return null;
+	}
+
+	$previous = servcheck_fleet_run_totals($site, 2 * $window['begin'] - $window['end'], $window['begin']);
+
+	return servcheck_dash_delta($current, $previous['bad']);
 }
 
 /**
@@ -1132,18 +1232,16 @@ function servcheck_fleet_body_alerting(int $site): string {
  * @return string
  */
 function servcheck_fleet_body_failures(int $site): string {
-	$window   = servcheck_fleet_window();
-	$length   = $window['end'] - $window['begin'];
-	$current  = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
-	$previous = servcheck_fleet_run_totals($site, $window['begin'] - $length, $window['begin']);
+	$window  = servcheck_fleet_window();
+	$current = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
 
 	if ($current['ok'] + $current['bad'] === 0) {
 		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
 	}
 
-	$series = servcheck_fleet_series(servcheck_fleet_buckets($site, $window), 'bad', 0);
+	$series = servcheck_fleet_series(servcheck_fleet_buckets($site, $window), 'bad', 0, servcheck_fleet_bucket_count($window));
 
-	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_dash_delta($current['bad'], $previous['bad']), false)
+	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($site, $window, $current['bad']), false)
 		. servcheck_dash_columns($series, __('Failed runs per %s', servcheck_fleet_bucket_label($window), 'servcheck'), $current['bad'] > 0 ? 'down' : 'up')
 		. '<p class="servcheckDashNote">' . __esc('Each column is %s; oldest on the left.', servcheck_fleet_bucket_label($window), 'servcheck') . '</p>';
 }
@@ -1253,7 +1351,7 @@ function servcheck_fleet_body_slowest(int $site): string {
 	$rows   = '';
 
 	foreach ($top as $id) {
-		$series[] = ['values' => servcheck_fleet_series($per_test[$id] ?? [], 'avg'), 'label' => $tests[$id]['name']];
+		$series[] = ['values' => servcheck_fleet_series($per_test[$id] ?? [], 'avg', null, servcheck_fleet_bucket_count($window)), 'label' => $tests[$id]['name']];
 		$rows    .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
 			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['avg']), $totals[$id]['avg'])
 			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['max']), $totals[$id]['max']) . '</tr>';
@@ -1358,7 +1456,7 @@ function servcheck_fleet_body_offenders(int $site): string {
 			. '<td>' . servcheck_dash_pill($labels[$test['state']], servcheck_fleet_state_severity($test['state'])) . '</td>'
 			. servcheck_dash_num_td(number_format_i18n((int) $row['bad'], 0), $row['bad'])
 			. servcheck_dash_num_td(servcheck_dash_pct($pct), $pct)
-			. '<td class="servcheckDashSpark">' . servcheck_dash_sparkline(servcheck_fleet_series($per_test[$id] ?? [], 'bad', 0), __('Failed runs of %s per %s', $test['name'], servcheck_fleet_bucket_label($window), 'servcheck'), 'down') . '</td>'
+			. '<td class="servcheckDashSpark">' . servcheck_dash_sparkline(servcheck_fleet_series($per_test[$id] ?? [], 'bad', 0, servcheck_fleet_bucket_count($window)), __('Failed runs of %s per %s', $test['name'], servcheck_fleet_bucket_label($window), 'servcheck'), 'down') . '</td>'
 			. '<td>' . html_escape((string) $test['last_error']) . '</td>'
 			. '</tr>';
 	}
@@ -1513,8 +1611,14 @@ function servcheck_fleet_card_state(string $key, int $site): string {
 
 			return $worst;
 		case 'alerting':
+			$recipients = servcheck_fleet_recipients();
+
+			if ($recipients['suppressed']) {
+				return 'warn';
+			}
+
 			foreach (servcheck_fleet_tests($site) as $test) {
-				if ($test['enabled'] === 'on' && servcheck_fleet_alerting($test) === 'no_recipients') {
+				if ($test['enabled'] === 'on' && servcheck_fleet_alerting($test, $recipients) === 'no_recipients') {
 					return 'warn';
 				}
 			}

@@ -30,9 +30,10 @@
  *
  * Charts that need no geometry (tiles, ring, waffle, statistic, pills, stacked
  * bar, bullet, box plot, gauge) are written as the stable .cc* markup, so they
- * render on every supported Cacti with the bundled stylesheet. Charts that
- * compute SVG coordinates (donut, column, multi-line and sparkline) call the
- * core helper when this Cacti ships it and fall back to plugin markup otherwise.
+ * render on every supported Cacti with the bundled stylesheet. The donut,
+ * column and sparkline charts call the core helper when this Cacti ships it and
+ * fall back to plugin markup otherwise; the multi-line chart is always drawn by
+ * the plugin so a missing sample stays a gap.
  */
 
 /**
@@ -740,8 +741,10 @@ function servcheck_dash_columns(array $values, string $label, string $severity):
 }
 
 /**
- * Render several trend lines on one scale with core card_multiline() when
- * available, otherwise the same .ccSpark markup drawn by the plugin.
+ * Render several trend lines on one scale as the .ccSpark markup. A missing
+ * sample stays a gap: here it means a check did not run, while core
+ * card_multiline() joins a line across a missing sample by design, so this
+ * chart is always drawn by the plugin.
  *
  * @param array  $series Each: 'values' (oldest first) and 'label'.
  * @param string $label  Accessible name of the chart.
@@ -749,10 +752,6 @@ function servcheck_dash_columns(array $values, string $label, string $severity):
  * @return string
  */
 function servcheck_dash_multiline(array $series, string $label): string {
-	if (function_exists('card_multiline')) {
-		return card_multiline($series, $label, true);
-	}
-
 	$lines = [];
 	$slots = 0;
 	$low   = INF;
@@ -777,11 +776,41 @@ function servcheck_dash_multiline(array $series, string $label): string {
 	$chips = '';
 
 	foreach ($lines as $line) {
-		$svg   .= '<polyline class="ccSparkLine ccSparkLine--' . $line['class'] . '" points="' . servcheck_dash_polyline($line['points'], $low, $high - $low, $slots) . '" fill="none" vector-effect="non-scaling-stroke" />';
+		// a bucket with no run is a gap, so each unbroken run of samples is its
+		// own line rather than one line drawn across the missing time
+		foreach (servcheck_dash_runs($line['points']) as $run) {
+			if (cacti_sizeof($run) >= 2) {
+				$svg .= '<polyline class="ccSparkLine ccSparkLine--' . $line['class'] . '" points="' . servcheck_dash_polyline($run, $low, $high - $low, $slots) . '" fill="none" vector-effect="non-scaling-stroke" />';
+			}
+		}
+
 		$chips .= '<span><span class="ccStackChip ccStackChip--' . $line['class'] . '"></span>' . html_escape($line['label']) . '</span>';
 	}
 
 	return '<div class="ccSpark">' . $svg . '</svg></div><div class="ccStackLegend">' . $chips . '</div>';
+}
+
+/**
+ * Split samples keyed by position into runs of consecutive positions.
+ *
+ * @param array<int, float> $points The samples keyed by position, in order.
+ *
+ * @return array<int, array<int, float>> The runs, each keeping its positions.
+ */
+function servcheck_dash_runs(array $points): array {
+	$runs = [];
+	$last = null;
+
+	foreach ($points as $index => $value) {
+		if ($last === null || $index !== $last + 1) {
+			$runs[] = [];
+		}
+
+		$runs[array_key_last($runs)][$index] = $value;
+		$last = $index;
+	}
+
+	return $runs;
 }
 
 /**

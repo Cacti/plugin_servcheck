@@ -1540,7 +1540,7 @@ function servcheck_log_filter(): void {
 	refreshMSeconds=99999999;
 
 	function applyFilter() {
-		strURL  = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?action=history&header=false&id=<?php print get_filter_request_var('id'); ?>';
+		strURL  = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?action=history&header=false&id=<?php print (int) get_filter_request_var('id'); ?>';
 		strURL += '&filter=' + $('#filter').val();
 		strURL += '&rows=' + $('#rows').val();
 		refreshMSeconds=99999999;
@@ -1553,7 +1553,7 @@ function servcheck_log_filter(): void {
 	}
 
 	function purgeEvents() {
-		strURL = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?action=purge&id=<?php print get_request_var('id'); ?>&__csrf_magic=<?php print urlencode(csrf_get_tokens()); ?>';
+		strURL = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?action=purge&id=<?php print (int) get_request_var('id'); ?>&__csrf_magic=<?php print urlencode(csrf_get_tokens()); ?>';
 		loadPageNoHeader(strURL);
 	}
 

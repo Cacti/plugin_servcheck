@@ -334,8 +334,9 @@ if (!function_exists('__')) {
 	}
 }
 
+// Variadic like Cacti's own __esc(): sprintf arguments, then the text domain.
 if (!function_exists('__esc')) {
-	function __esc($text, $domain = '') {
+	function __esc($text, ...$args) {
 		return htmlspecialchars($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 	}
 }

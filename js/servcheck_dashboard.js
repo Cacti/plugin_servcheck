@@ -200,8 +200,23 @@ function initServcheckDashboard() {
 			});
 		}
 
+		// Every card request (the controller's per-card refresh, Add card and
+		// Refresh all) goes through fetchCard(), which tags it with the card's
+		// next generation. A response that a newer request for the same card has
+		// superseded resolves to null, which leaves the live card as it is, so an
+		// older response can never overwrite a newer one from either path.
+		var cardGeneration = {};
+
 		function fetchCard(id, expanded) {
+			var generation = (cardGeneration[id] || 0) + 1;
+
+			cardGeneration[id] = generation;
+
 			return $.post(servcheckDashPage, servcheckDashPost(grid, {action: 'dashboard_card', card: id, expanded: expanded ? '1' : '0'}), null, 'json').then(function(d) {
+				if (cardGeneration[id] !== generation) {
+					return null;
+				}
+
 				return d && d.html ? d.html : null;
 			});
 		}
@@ -342,23 +357,6 @@ function initServcheckDashboard() {
 			});
 		}
 
-		// Overlapping refresh-alls must not let an older response overwrite a
-		// newer one: each card's request carries a generation, only the newest
-		// generation is applied, and it replaces whichever node is live by then.
-		var refreshGeneration = {};
-
-		function liveCard(id) {
-			var cards = grid.querySelectorAll('.ccCard');
-
-			for (var i = 0; i < cards.length; i++) {
-				if (cards[i].dataset.card === id) {
-					return cards[i];
-				}
-			}
-
-			return null;
-		}
-
 		var refreshNow = document.getElementById('servcheck_dashboard_refresh_now');
 		if (refreshNow) {
 			$(refreshNow).off('click.servcheck').on('click.servcheck', function() {
@@ -375,17 +373,14 @@ function initServcheckDashboard() {
 				}
 
 				cards.forEach(function(card) {
-					var id          = card.dataset.card;
-					var generation  = (refreshGeneration[id] || 0) + 1;
 					var wasExpanded = card.classList.contains('ccCardExpanded');
 
-					refreshGeneration[id] = generation;
-
-					fetchCard(id, wasExpanded).then(function(html) {
-						var live = liveCard(id);
-
-						if (html && live && refreshGeneration[id] === generation && window.CactiCards) {
-							CactiCards.replaceCard(grid, adapter, live, html, live.classList.contains('ccCardExpanded'));
+					fetchCard(card.dataset.card, wasExpanded).then(function(html) {
+						// replaceCard() re-resolves a card an earlier refresh swapped
+						// out, and wasExpanded (the state the request was made for)
+						// lets it keep a toggle made while the request was pending
+						if (html && window.CactiCards) {
+							CactiCards.replaceCard(grid, adapter, card, html, wasExpanded);
 						}
 					}).always(function() {
 						pending--;

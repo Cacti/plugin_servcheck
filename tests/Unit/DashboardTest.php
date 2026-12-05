@@ -1,0 +1,392 @@
+<?php
+/*
+ +-------------------------------------------------------------------------+
+ | Copyright (C) 2004-2026 The Cacti Group                                 |
+ |                                                                         |
+ | This program is free software; you can redistribute it and/or           |
+ | modify it under the terms of the GNU General Public License             |
+ | as published by the Free Software Foundation; either version 2          |
+ | of the License, or (at your option) any later version.                  |
+ |                                                                         |
+ | This program is distributed in the hope that it will be useful,         |
+ | but WITHOUT ANY WARRANTY; without even the implied warranty of          |
+ | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the           |
+ | GNU General Public License for more details.                            |
+ +-------------------------------------------------------------------------+
+ | Cacti: The Complete RRDtool-based Graphing Solution                     |
+ +-------------------------------------------------------------------------+
+ | This code is designed, written, and maintained by the Cacti Group. See  |
+ | about.php and/or the AUTHORS file for specific developer information.   |
+ +-------------------------------------------------------------------------+
+ | http://www.cacti.net/                                                   |
+ +-------------------------------------------------------------------------+
+*/
+
+/*
+ * The Service Check Dashboard: the bundled Card API copies, the Dashboard tab,
+ * and the pure helpers behind the cards (state classification, timespan hints,
+ * chart fallbacks and layout persistence). The cards' database queries run
+ * against a live Cacti; these tests cover the logic that shapes their output.
+ */
+
+// beforeEach rather than beforeAll: the loads run inside a measured test, so the
+// first (require_once) load of arrays.php and functions.php still counts toward
+// coverage when this file runs before the other suites.
+beforeEach(function () {
+	servcheck_test_load(__DIR__ . '/../../includes/arrays.php');
+	servcheck_test_load(__DIR__ . '/../../includes/functions.php');
+	servcheck_test_load(__DIR__ . '/../../includes/dashboard_fleet.php');
+});
+
+afterEach(function () {
+	$_REQUEST                         = [];
+	$GLOBALS['__test_user_settings'] = [];
+	unset($GLOBALS['__test_db_fetch_assoc_handler'], $_SERVER['REQUEST_METHOD']);
+});
+
+it('escapes check names, hosts and errors in the rendered cards', function () {
+	$hostile = [
+		'id' => 7, 'name' => '<script>alert(1)</script>', 'type' => 'web_https', 'enabled' => 'on',
+		'notify' => 'on', 'notify_list' => 0, 'notify_accounts' => '', 'notify_extra' => '', 'poller_id' => 1,
+		'hostname' => 'h"><img src=x onerror=alert(2)>', 'checkcert' => '', 'last_check' => '2026-12-05 10:00:00',
+		'last_result' => 'error', 'last_result_search' => 'not tested', 'last_error' => '<img src=x onerror=alert(3)>',
+		'last_duration' => 0.5, 'duration_trigger' => 0, 'duration_count' => 3, 'triggered_duration' => 0,
+		'failures' => 3, 'downtrigger' => 3,
+	];
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($hostile): array {
+		return str_contains($sql, 'FROM plugin_servcheck_test AS t') ? [$hostile] : [];
+	};
+
+	$grid   = servcheck_fleet_render_card('grid', -1);
+	$health = servcheck_fleet_render_card('health', -1);
+
+	expect($grid)->toContain('data-card="grid" data-severity="down"')
+		->and($grid)->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+		->and($grid)->toContain('href="/cacti/plugins/servcheck/servcheck_test.php?action=history&amp;id=7"')
+		->and($grid . $health)->not->toContain('<script>')
+		->and($grid . $health)->not->toContain('<img')
+		->and($health)->toContain('class="ccRing ccRing--down"');
+});
+
+it('rejects a card, layout or refresh request that is not a CSRF-checked POST', function (string $endpoint) {
+	$_SERVER['REQUEST_METHOD'] = 'POST';
+	$_REQUEST                  = ['card' => 'grid', 'layout' => '{"order":["grid"]}', 'refresh' => '60'];
+
+	expect(json_decode($endpoint(), true))->toBe(['error' => 'Invalid request. Please try again.'])
+		->and($GLOBALS['__test_user_settings'])->toBe([]);
+})->with(['servcheck_fleet_card_ajax', 'servcheck_fleet_layout_save', 'servcheck_fleet_refresh_save']);
+
+it('lets only the page remember the requested Site', function () {
+	$_REQUEST['site'] = '-1';
+	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 10;
+
+	// a card refresh or layout save still in flight must not put an old Site back
+	expect(servcheck_fleet_resolve_site(false))->toBe(-1)
+		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe(10);
+});
+
+/*
+ * js/cards.js, css/cards.css and css/card-widgets.css are verbatim copies of
+ * Cacti core's include/js/cards.js, include/css/cards.css and
+ * include/css/card-widgets.css, loaded only when the running core does not
+ * ship them. The pinned hashes are the core files as of Cacti/cacti#9322 and
+ * Cacti/cacti#9323, shared by every plugin that bundles the Card API; re-sync
+ * a file and its hash together.
+ */
+test('the bundled Card API files are the pinned copies of the core files', function (string $file, string $hash) {
+	$path = dirname(__DIR__, 2) . '/' . $file;
+
+	expect(is_file($path))->toBeTrue()
+		->and(hash_file('sha256', $path))->toBe($hash);
+})->with([
+	['js/cards.js',          'c875828824e8617ad533f60791bfca9cf39f4adf576ff47584bc1979bd30eea5'],
+	['css/cards.css',        '8d8459946111fb79c18fa73ac07ffca53a2b68e55474dcf160001fac07e5ba4b'],
+	['css/card-widgets.css', 'f1b152e70086de7b31ea3e27b6f66b7a199d21d9d29fff38af0bd66d833e6301'],
+]);
+
+test('each bundled copy is loaded only when core does not ship the file', function (string $core, string $load) {
+	$source = file_get_contents(dirname(__DIR__, 2) . '/includes/dashboard_common.php');
+	$guard  = "if (!file_exists(\$config['base_path'] . '/$core')) {";
+
+	// the negated guard must wrap the one bundled load directly, so a dropped
+	// '!' (no fallback on older cores, a duplicate on newer ones) fails here
+	expect(preg_match('/' . preg_quote($guard, '/') . '\s*' . preg_quote($load, '/') . '/', $source))->toBe(1)
+		->and(substr_count($source, $load))->toBe(1);
+})->with([
+	['include/css/cards.css',        "print get_md5_include_css('plugins/servcheck/css/cards.css');"],
+	['include/css/card-widgets.css', "print get_md5_include_css('plugins/servcheck/css/card-widgets.css');"],
+	['include/js/cards.js',          "print '<script type=\"text/javascript\" ' . plugin_servcheck_csp_nonce() . ' src=\"' . \$config['url_path'] . 'plugins/servcheck/js/cards.js?v="],
+]);
+
+it('selects the Dashboard tab on the dashboard action', function () {
+	$_REQUEST['action'] = 'dashboard';
+
+	ob_start();
+	servcheck_show_tab('servcheck_test.php');
+	$tabs = ob_get_clean();
+
+	expect($tabs)->toContain("class='pic selected' href='/cacti/plugins/servcheck/servcheck_test.php?action=dashboard'")
+		->and($tabs)->toContain("class='pic' href='/cacti/plugins/servcheck/servcheck_test.php'");
+});
+
+it('classifies checks the way the Tests list colours them', function (array $test, string $state, string $severity) {
+	expect(servcheck_fleet_state($test))->toBe($state)
+		->and(servcheck_fleet_state_severity($state))->toBe($severity);
+})->with([
+	'disabled'          => [['enabled' => '', 'last_result' => 'error'], 'disabled', 'none'],
+	'not tested yet'    => [['enabled' => 'on', 'last_result' => 'not yet'], 'pending', 'none'],
+	'long duration'     => [['enabled' => 'on', 'last_result' => 'ok', 'duration_trigger' => 2, 'duration_count' => 3, 'triggered_duration' => 3], 'duration', 'warn'],
+	'no trigger set'    => [['enabled' => 'on', 'last_result' => 'ok', 'duration_trigger' => 0, 'duration_count' => 0, 'triggered_duration' => 0], 'ok', 'up'],
+	'failing'           => [['enabled' => 'on', 'last_result' => 'error', 'failures' => 1, 'downtrigger' => 3], 'failing', 'warn'],
+	'search not found'  => [['enabled' => 'on', 'last_result' => 'ok', 'last_result_search' => 'not ok'], 'warning', 'warn'],
+	'ok'                => [['enabled' => 'on', 'last_result' => 'ok', 'last_result_search' => 'ok'], 'ok', 'up'],
+	'triggered error'   => [['enabled' => 'on', 'last_result' => 'error', 'failures' => 3, 'downtrigger' => 3], 'error', 'down'],
+]);
+
+it('groups check types into protocol families', function () {
+	expect(servcheck_fleet_family('web_https'))->toBe('web')
+		->and(servcheck_fleet_family('mail_smtptls'))->toBe('mail')
+		->and(servcheck_fleet_family(''))->toBe('other')
+		->and(servcheck_fleet_family_label('rest'))->toBe('REST API')
+		->and(servcheck_fleet_family_label('gopher'))->toBe('Other');
+});
+
+it('reports whether a check would notify anyone, by the rules the poller sends with', function (array $test, bool $suppressed, string $expected) {
+	$recipients = ['suppressed' => $suppressed, 'accounts' => [3 => true], 'lists' => [2 => true]];
+
+	expect(servcheck_fleet_alerting($test, $recipients))->toBe($expected);
+})->with([
+	'check notifications off'    => [['notify' => '', 'notify_accounts' => '3'], false, 'off'],
+	'disabled globally'          => [['notify' => 'on', 'notify_accounts' => '3'], true, 'off'],
+	'no recipient at all'        => [['notify' => 'on', 'notify_accounts' => '', 'notify_list' => 0, 'notify_extra' => ' , '], false, 'no_recipients'],
+	'account without an email'   => [['notify' => 'on', 'notify_accounts' => '7'], false, 'no_recipients'],
+	'account with an email'      => [['notify' => 'on', 'notify_accounts' => '7,3'], false, 'notifies'],
+	'list unknown or Thold gone' => [['notify' => 'on', 'notify_list' => 9], false, 'no_recipients'],
+	'list with addresses'        => [['notify' => 'on', 'notify_list' => 2], false, 'notifies'],
+	'extra address'              => [['notify' => 'on', 'notify_extra' => 'ops@example.com'], false, 'notifies'],
+]);
+
+it('buckets certificates by days to expiry', function () {
+	$now = 1_000_000_000;
+
+	expect(servcheck_fleet_cert_bucket($now - 1, $now))->toBe('expired')
+		->and(servcheck_fleet_cert_bucket($now + 6 * 86400, $now))->toBe('d7')
+		->and(servcheck_fleet_cert_bucket($now + 7 * 86400, $now))->toBe('d30')
+		->and(servcheck_fleet_cert_bucket($now + 60 * 86400, $now))->toBe('d90')
+		->and(servcheck_fleet_cert_bucket($now + 90 * 86400, $now))->toBe('later');
+});
+
+it('scores availability against the 99% and 99.9% marks on a 90-100% gauge', function () {
+	expect(servcheck_fleet_availability(0, 0))->toBeNull()
+		->and(servcheck_fleet_availability(999, 1))->toEqualWithDelta(99.9, 1e-9)
+		->and(servcheck_fleet_availability_severity(null))->toBe('none')
+		->and(servcheck_fleet_availability_severity(99.95))->toBe('up')
+		->and(servcheck_fleet_availability_severity(99.5))->toBe('warn')
+		->and(servcheck_fleet_availability_severity(98.0))->toBe('down')
+		->and(servcheck_fleet_gauge_fill(99.9))->toEqualWithDelta(99.0, 0.0001)
+		->and(servcheck_fleet_gauge_fill(50.0))->toBe(0.0)
+		->and(servcheck_fleet_gauge_fill(100.0))->toBe(100.0);
+});
+
+it('compares a count with the previous timespan only when there is one', function () {
+	expect(servcheck_dash_delta(5, 0))->toBeNull()
+		->and(servcheck_dash_delta(15, 10))->toBe(50.0)
+		->and(servcheck_dash_delta(5, 10))->toBe(-50.0);
+});
+
+it('marks a worse change with words as well as colour', function () {
+	$worse  = servcheck_dash_stat('15', 'Failed runs', 50.0, false);
+	$better = servcheck_dash_stat('5', 'Failed runs', -50.0, false);
+
+	expect($worse)->toContain('ccStatDelta--down')->toContain('title="Worse"')->toContain('servcheckDashSrOnly"> Worse')
+		->and($better)->toContain('ccStatDelta--up')->toContain('Better')
+		->and(servcheck_dash_stat('5', 'Failed runs', null))->not->toContain('ccStatDelta');
+});
+
+it('summarises values with quartiles', function () {
+	expect(servcheck_dash_quartiles([]))->toBeNull()
+		->and(servcheck_dash_quartiles([4.0, 1.0, 3.0, 2.0, 5.0]))->toBe(['min' => 1.0, 'q1' => 2.0, 'median' => 3.0, 'q3' => 4.0, 'max' => 5.0])
+		->and(servcheck_dash_quartiles([2.0, NAN])['median'])->toBe(2.0);
+});
+
+it('rounds a scale up to 1, 2 or 5 times a power of ten', function () {
+	expect(servcheck_fleet_nice_scale(0.0))->toBe(1.0)
+		->and(servcheck_fleet_nice_scale(0.42))->toEqualWithDelta(0.5, 1e-9)
+		->and(servcheck_fleet_nice_scale(1.3))->toEqualWithDelta(2.0, 1e-9)
+		->and(servcheck_fleet_nice_scale(7.0))->toEqualWithDelta(10.0, 1e-9);
+});
+
+it('spreads bucketed rows over the timespan, leaving empty buckets as gaps', function () {
+	$series = servcheck_fleet_series([['bucket' => 0, 'avg' => '0.25'], ['bucket' => 23, 'avg' => '1.5'], ['bucket' => 24, 'avg' => '9']], 'avg', null, SERVCHECK_DASH_BUCKETS);
+
+	expect($series)->toHaveCount(SERVCHECK_DASH_BUCKETS)
+		->and($series[0])->toBe(0.25)
+		->and($series[1])->toBeNull()
+		->and($series[23])->toBe(1.5)
+		->and(servcheck_fleet_series([], 'bad', 0, 10)[5])->toBe(0);
+});
+
+it('compares with the previous timespan only while the log still holds it', function () {
+	$now  = 1_000_000_000;
+	$week = ['begin' => $now - 7 * 86400, 'end' => $now];
+	$day  = ['begin' => $now - 86400, 'end' => $now];
+
+	expect(servcheck_fleet_previous_logged($week, 8, $now))->toBeFalse()
+		->and(servcheck_fleet_previous_logged($week, 0, $now))->toBeTrue()
+		->and(servcheck_fleet_previous_logged($day, 7, $now))->toBeTrue()
+		->and(servcheck_fleet_previous_logged($day, 1, $now))->toBeFalse();
+});
+
+it('caps the log retention at the 30 days the poller keeps', function () {
+	expect(servcheck_fleet_effective_retention(0))->toBe(30)
+		->and(servcheck_fleet_effective_retention(7))->toBe(7)
+		->and(servcheck_fleet_effective_retention(90))->toBe(30)
+		->and(servcheck_fleet_previous_logged(['begin' => 1_000_000_000 - 20 * 86400, 'end' => 1_000_000_000], servcheck_fleet_effective_retention(90), 1_000_000_000))->toBeFalse();
+});
+
+it('describes the timespan and warns when it reaches past the log retention', function () {
+	global $graph_timespans;
+
+	$graph_timespans = [7 => 'Last Day', 10 => 'Last Week'];
+	$now             = 1_000_000_000;
+	$day             = ['begin' => $now - 86400, 'end' => $now, 'custom' => false, 'preset' => 7];
+	$week            = ['begin' => $now - 7 * 86400, 'end' => $now, 'custom' => false, 'preset' => 10];
+	$custom          = ['begin' => $now - 3600, 'end' => $now, 'custom' => true, 'preset' => 0];
+
+	expect(servcheck_fleet_window_hint($day, 'Failed runs', 1, $now))->toBe('Failed runs · Last Day')
+		->and(servcheck_fleet_window_hint($week, 'Failed runs', 1, $now))->toContain('logs are kept for %d days')
+		->and(servcheck_fleet_window_hint($week, 'Failed runs', 0, $now))->toBe('Failed runs · Last Week')
+		->and(servcheck_fleet_window_hint($custom, 'Failed runs', 0, $now))->toBe('Failed runs · %s to %s')
+		->and(servcheck_fleet_live_hint('Checks per protocol'))->toBe('Checks per protocol · now');
+});
+
+it('sizes trend buckets so none reaches past the end of the timespan', function () {
+	expect(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 86400]))->toBe(SERVCHECK_DASH_BUCKETS)
+		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 86400]))->toBe(3600)
+		->and(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 600]))->toBe(10)
+		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 600]))->toBe(60)
+		->and(servcheck_fleet_bucket_count(['begin' => 0, 'end' => 90]))->toBe(1)
+		->and(servcheck_fleet_bucket_seconds(['begin' => 0, 'end' => 90]))->toBe(90)
+		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 86400]))->toBe('%s h')
+		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 3600]))->toBe('%s min')
+		->and(servcheck_fleet_bucket_label(['begin' => 0, 'end' => 60 * 86400]))->toBe('%s d');
+});
+
+it('matches a check to a device by its host, without a port or IPv6 brackets', function () {
+	expect(servcheck_fleet_normalize_host(' Web1.Example.com:8443 '))->toBe('web1.example.com')
+		->and(servcheck_fleet_normalize_host('[2001:db8::1]:443'))->toBe('2001:db8::1')
+		->and(servcheck_fleet_normalize_host('[2001:db8::1]'))->toBe('2001:db8::1')
+		->and(servcheck_fleet_normalize_host('2001:db8::1'))->toBe('2001:db8::1')
+		->and(servcheck_fleet_normalize_host('10.0.0.53'))->toBe('10.0.0.53');
+
+	$map = servcheck_fleet_test_sites([
+		['id' => 1, 'hostname' => 'web1.example.com:8443', 'ipaddress' => ''],
+		['id' => 2, 'hostname' => 'resolver', 'ipaddress' => '10.0.0.53'],
+		['id' => 3, 'hostname' => 'api.saas.io', 'ipaddress' => ''],
+		['id' => 4, 'hostname' => 'NoSite.example.com', 'ipaddress' => ''],
+	], [
+		['hostname' => 'Web1.example.com', 'site_id' => 10],
+		['hostname' => '10.0.0.53', 'site_id' => 11],
+		['hostname' => 'nosite.example.com', 'site_id' => 0],
+	]);
+
+	expect($map)->toBe([1 => [10], 2 => [11], 3 => [], 4 => []])
+		->and(servcheck_fleet_scope_ids(10, $map))->toBe([1])
+		->and(servcheck_fleet_scope_ids(0, $map))->toBe([3, 4])
+		->and(servcheck_fleet_scope(-1))->toBe(['1=1', []]);
+});
+
+it('only accepts a Site the picker offers, falling back to All Sites', function () {
+	// the stub database holds no checks, so the picker offers All Sites alone
+	$_REQUEST['site'] = '0';
+
+	expect(servcheck_fleet_resolve_site())->toBe(-1)
+		->and($GLOBALS['__test_user_settings'])->not->toHaveKey('servcheck_dash_site');
+
+	$_REQUEST['site'] = '-1';
+	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 10;
+
+	expect(servcheck_fleet_resolve_site())->toBe(-1)
+		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe(-1);
+
+	unset($_REQUEST['site']);
+	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 99;
+
+	expect(servcheck_fleet_resolve_site())->toBe(-1);
+});
+
+it('draws the trend charts without core helpers', function () {
+	expect(function_exists('card_columns'))->toBeFalse();
+
+	$columns = servcheck_dash_columns([0, 2, null, 4], 'Failed runs per 1 hour', 'down');
+	$lines   = servcheck_dash_multiline([['values' => [1, 2, 3], 'label' => 'api'], ['values' => [null, 5], 'label' => 'one sample']], 'Response time');
+	$gapped  = servcheck_dash_multiline([['values' => [1, 2, null, 4, 5, null, 7], 'label' => 'gapped']], 'Response time');
+	$spark   = servcheck_dash_sparkline([1, 3, 2], 'Failed runs of api', 'down');
+
+	expect($columns)->toContain('aria-label="Failed runs per 1 hour"')
+		->and(substr_count($columns, 'ccColsBar--down'))->toBe(3)
+		->and(servcheck_dash_columns([], 'Nothing', 'up'))->toContain('ccCols--empty')
+		->and(substr_count($lines, '<polyline'))->toBe(1)
+		->and($lines)->toContain('>api</span>')->not->toContain('one sample')
+		->and(substr_count($gapped, '<polyline'))->toBe(2)
+		->and(servcheck_dash_runs([0 => 1.0, 1 => 2.0, 3 => 4.0]))->toBe([[0 => 1.0, 1 => 2.0], [3 => 4.0]])
+		->and(servcheck_dash_multiline([], 'Nothing'))->toContain('ccSpark--empty')
+		->and($spark)->toContain('ccSparkArea--down')
+		->and(servcheck_dash_sparkline([1], 'One', 'up'))->toContain('ccSpark--empty');
+});
+
+it('shows the protocol mix as rows when core has no donut helper', function () {
+	expect(servcheck_dash_donut([['count' => 0, 'label' => 'HTTP']], '0', 'checks'))->toBe('');
+
+	$mix = servcheck_dash_donut([['count' => 3, 'label' => 'HTTP'], ['count' => 1, 'label' => 'DNS']], '4', 'checks');
+
+	expect($mix)->toContain('ccDistLabel" title="HTTP"')->toContain('width:33.33%');
+});
+
+it('writes the geometry-free chart markup itself', function () {
+	expect(servcheck_dash_ring(150.0, '100%', 'OK', 'good'))->toContain('ccRing--up')->toContain('--cc-pct:100.00')
+		->and(substr_count(servcheck_dash_waffle(42.4, '42% notify', 'warn'), 'ccWaffleCell--warn'))->toBe(42)
+		->and(servcheck_dash_gauge(0.0, 'No runs', '', 'none'))->not->toContain('ccGaugeValue--')
+		->and(substr_count(servcheck_dash_gauge(50.0, '95%', '10 runs', 'warn', [90, 99]), 'ccGaugeTick'))->toBe(2)
+		->and(servcheck_dash_stack([['count' => 0, 'severity' => 'up', 'label' => 'OK']]))->toBe('')
+		->and(servcheck_dash_stack([['count' => 1, 'severity' => 'up', 'label' => 'OK'], ['count' => 0, 'severity' => 'down', 'label' => 'Error']]))->toContain('OK (1)')->not->toContain('Error (0)')
+		->and(servcheck_dash_tiles([['value' => 'Ok', 'label' => '<b>', 'severity' => 'up', 'href' => '/h?id=1']]))->toContain('<a class="ccTile ccTile--up servcheckDashTileLink" href="/h?id=1"')->toContain('&lt;b&gt;')
+		->and(servcheck_dash_bullet('api', 'avg', 1.0, 2.0, 3.0, 2.5, 5.0, 'warn', '0', '5'))->toContain('left:20.00%;width:40.00%')->toContain('ccBulletAvgMarker" style="left:50.00%')
+		->and(servcheck_dash_box('HTTP', 'median', ['min' => 0.0, 'q1' => 1.0, 'median' => 2.0, 'q3' => 3.0, 'max' => 4.0], 4.0, 'none', '0', '4'))->toContain('ccBoxMedian" style="left:50.00%')
+		->and(servcheck_dash_pill('Error', 'error'))->toBe('<span class="ccPill ccPill--down">Error</span>');
+});
+
+it('formats durations and percentages for the cards', function () {
+	expect(servcheck_dash_duration(null))->toBe('No data')
+		->and(servcheck_dash_duration(-1))->toBe('No data')
+		->and(servcheck_dash_num('x'))->toBe('No data')
+		->and(servcheck_dash_num(1234))->toBe('1,234')
+		->and(servcheck_dash_pct(null))->toBe('No data')
+		->and(servcheck_dash_pct(100.0))->toBe('100%')
+		->and(servcheck_dash_pct(99.95))->toBe('99.95%')
+		->and(servcheck_dash_pct(42.26))->toBe('42.3%');
+});
+
+it('keeps removed cards removed and appends newly available ones', function () {
+	$available = ['health', 'grid', 'pollers'];
+
+	expect(servcheck_dash_layout_normalize(null, $available))->toBe(['order' => $available, 'expanded' => []])
+		->and(servcheck_dash_layout_normalize(['order' => ['grid', 'gone', 'grid'], 'removed' => ['health'], 'expanded' => ['grid' => true, 'gone' => true]], $available))
+		->toBe(['order' => ['grid', 'pollers'], 'expanded' => ['grid' => true]]);
+});
+
+it('keeps the positions of cards outside the current Site when saving a layout', function () {
+	$previous = ['order' => ['pollers', 'health', 'grid'], 'expanded' => ['pollers' => true], 'removed' => ['triggers']];
+	$posted   = ['order' => ['grid', 'health'], 'expanded' => [], 'removed' => []];
+
+	expect(servcheck_dash_layout_merge($posted, $previous, ['health', 'grid']))
+		->toBe(['order' => ['pollers', 'grid', 'health'], 'expanded' => ['pollers' => true], 'removed' => ['triggers']])
+		->and(servcheck_dash_layout_merge($posted, null, ['health', 'grid']))->toBe($posted);
+});
+
+it('accepts only an offered refresh interval from a validated POST', function () {
+	expect(servcheck_dash_refresh_save('servcheck_dash_refresh'))->toContain('Invalid request');
+
+	expect(array_keys(servcheck_dash_refresh_intervals()))->toBe([0, 30, 60, 300]);
+});

@@ -41,11 +41,12 @@ global $config;
 $ca_info = $config['base_path'] . '/plugins/servcheck/cert/ca-bundle.crt';
 
 $servcheck_tabs = [
-	'servcheck_test.php'       => __('Tests', 'servcheck'),
-	'servcheck_ca.php'         => __('CA certificates', 'servcheck'),
-	'servcheck_proxy.php'      => __('Proxies', 'servcheck'),
-	'servcheck_credential.php' => __('Credential', 'servcheck'),
-	'servcheck_curl_code.php'  => __('Curl return codes', 'servcheck'),
+	'servcheck_test.php?action=dashboard' => __('Dashboard', 'servcheck'),
+	'servcheck_test.php'                  => __('Tests', 'servcheck'),
+	'servcheck_ca.php'                    => __('CA certificates', 'servcheck'),
+	'servcheck_proxy.php'                 => __('Proxies', 'servcheck'),
+	'servcheck_credential.php'            => __('Credential', 'servcheck'),
+	'servcheck_curl_code.php'             => __('Curl return codes', 'servcheck'),
 ];
 
 $servcheck_states = [

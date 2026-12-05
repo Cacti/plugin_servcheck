@@ -44,6 +44,10 @@
 function servcheck_show_tab(string $current_tab): void {
 	global $config, $servcheck_tabs;
 
+	if (get_request_var('action') == 'dashboard' && $current_tab == 'servcheck_test.php') {
+		$current_tab = 'servcheck_test.php?action=dashboard';
+	}
+
 	if (get_request_var('action') == 'history') {
 		if ($current_tab == 'servcheck_test.php') {
 			$current_tab                  = 'servcheck_test.php?action=history&id=' . get_filter_request_var('id');

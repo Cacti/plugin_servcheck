@@ -195,6 +195,13 @@ it('compares with the previous timespan only while the log still holds it', func
 		->and(servcheck_fleet_previous_logged($day, 1, $now))->toBeFalse();
 });
 
+it('caps the log retention at the 30 days the poller keeps', function () {
+	expect(servcheck_fleet_effective_retention(0))->toBe(30)
+		->and(servcheck_fleet_effective_retention(7))->toBe(7)
+		->and(servcheck_fleet_effective_retention(90))->toBe(30)
+		->and(servcheck_fleet_previous_logged(['begin' => 1_000_000_000 - 20 * 86400, 'end' => 1_000_000_000], servcheck_fleet_effective_retention(90), 1_000_000_000))->toBeFalse();
+});
+
 it('describes the timespan and warns when it reaches past the log retention', function () {
 	global $graph_timespans;
 

@@ -847,12 +847,25 @@ function servcheck_fleet_cert_expiry(int $site): array {
 }
 
 /**
- * The log retention, in days; 0 keeps logs forever.
+ * The log retention, in days, that the log actually has: the configured
+ * retention, capped by the 30-day purge poller_servcheck.php runs on every
+ * poll whatever the setting (including 'Never').
+ *
+ * @param int $configured The servcheck_data_retention setting (0 for Never).
+ *
+ * @return int
+ */
+function servcheck_fleet_effective_retention(int $configured): int {
+	return $configured > 0 ? min($configured, 30) : 30;
+}
+
+/**
+ * The log retention in effect, in days.
  *
  * @return int
  */
 function servcheck_fleet_retention(): int {
-	return max(0, (int) read_config_option('servcheck_data_retention'));
+	return servcheck_fleet_effective_retention((int) read_config_option('servcheck_data_retention'));
 }
 
 /**

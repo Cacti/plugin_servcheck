@@ -103,7 +103,8 @@ with a Site are listed under **No Site**.
   as Last Day, or a custom **From**/**To** range. They show Availability against the 99% and 99.9% marks, Failed
   Runs compared with the previous timespan, Response Time by Protocol, the Slowest Checks, the checks Closest to
   their Duration Trigger, and the Top Offenders. The log only reaches back as far as **How long to keep logs**
-  allows, and the cards say so when the timespan goes further.
+  allows, and never more than 30 days, because the poller removes older log entries; the cards say so when the
+  timespan goes further, and compare with the previous timespan only while the log still holds it.
 
 Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Site and the
 auto-refresh interval are remembered per user. On Cacti releases that do not ship the Card API files, the plugin

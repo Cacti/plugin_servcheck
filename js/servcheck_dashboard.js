@@ -342,6 +342,23 @@ function initServcheckDashboard() {
 			});
 		}
 
+		// Overlapping refresh-alls must not let an older response overwrite a
+		// newer one: each card's request carries a generation, only the newest
+		// generation is applied, and it replaces whichever node is live by then.
+		var refreshGeneration = {};
+
+		function liveCard(id) {
+			var cards = grid.querySelectorAll('.ccCard');
+
+			for (var i = 0; i < cards.length; i++) {
+				if (cards[i].dataset.card === id) {
+					return cards[i];
+				}
+			}
+
+			return null;
+		}
+
 		var refreshNow = document.getElementById('servcheck_dashboard_refresh_now');
 		if (refreshNow) {
 			$(refreshNow).off('click.servcheck').on('click.servcheck', function() {
@@ -358,10 +375,17 @@ function initServcheckDashboard() {
 				}
 
 				cards.forEach(function(card) {
+					var id          = card.dataset.card;
+					var generation  = (refreshGeneration[id] || 0) + 1;
 					var wasExpanded = card.classList.contains('ccCardExpanded');
-					fetchCard(card.dataset.card, wasExpanded).then(function(html) {
-						if (html && card.parentNode && window.CactiCards) {
-							CactiCards.replaceCard(grid, adapter, card, html, wasExpanded);
+
+					refreshGeneration[id] = generation;
+
+					fetchCard(id, wasExpanded).then(function(html) {
+						var live = liveCard(id);
+
+						if (html && live && refreshGeneration[id] === generation && window.CactiCards) {
+							CactiCards.replaceCard(grid, adapter, live, html, live.classList.contains('ccCardExpanded'));
 						}
 					}).always(function() {
 						pending--;

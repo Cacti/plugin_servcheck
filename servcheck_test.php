@@ -43,7 +43,30 @@ $servcheck_actions_menu = [
 
 set_default_action();
 
+$servcheck_dashboard_ajax = [
+	'dashboard_card'    => 'servcheck_fleet_card_ajax',
+	'dashboard_layout'  => 'servcheck_fleet_layout_save',
+	'dashboard_refresh' => 'servcheck_fleet_refresh_save',
+];
+
+if (get_request_var('action') == 'dashboard' || isset($servcheck_dashboard_ajax[get_request_var('action')])) {
+	include_once($config['base_path'] . '/plugins/servcheck/includes/dashboard_fleet.php');
+}
+
+if (isset($servcheck_dashboard_ajax[get_request_var('action')])) {
+	header('Content-Type: application/json');
+	print $servcheck_dashboard_ajax[get_request_var('action')]();
+	exit;
+}
+
 switch (get_request_var('action')) {
+	case 'dashboard':
+		top_header();
+		servcheck_show_tab(htmlspecialchars(basename($_SERVER['PHP_SELF'])));
+		servcheck_fleet_dashboard();
+		bottom_footer();
+
+		break;
 	case 'save':
 		form_save();
 

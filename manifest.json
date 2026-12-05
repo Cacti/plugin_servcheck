@@ -11,6 +11,7 @@
         "example_script.sh",
         "includes/",
         "index.php",
+        "js/",
         "locales/",
         "manifest.json",
         "poller_servcheck.php",

@@ -1,0 +1,1627 @@
+<?php
+/*
+ +-------------------------------------------------------------------------+
+ | Copyright (C) 2004-2026 The Cacti Group                                 |
+ |                                                                         |
+ | This program is free software; you can redistribute it and/or           |
+ | modify it under the terms of the GNU General Public License             |
+ | as published by the Free Software Foundation; either version 2          |
+ | of the License, or (at your option) any later version.                  |
+ |                                                                         |
+ | This program is distributed in the hope that it will be useful,         |
+ | but WITHOUT ANY WARRANTY; without even the implied warranty of          |
+ | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the           |
+ | GNU General Public License for more details.                            |
+ +-------------------------------------------------------------------------+
+ | Cacti: The Complete RRDtool-based Graphing Solution                     |
+ +-------------------------------------------------------------------------+
+ | This code is designed, written, and maintained by the Cacti Group. See  |
+ | about.php and/or the AUTHORS file for specific developer information.   |
+ +-------------------------------------------------------------------------+
+ | http://www.cacti.net/                                                   |
+ +-------------------------------------------------------------------------+
+*/
+
+/*
+ * The Service Check Dashboard: fleet-wide cards over every service check, or
+ * the checks of one Cacti Site. Service checks are keyed by hostname/IP address
+ * rather than by device, so a check belongs to a Site through the Cacti device
+ * whose hostname matches its hostname (without a port or IPv6 brackets) or its
+ * IP address, as the Monitor plugin matches them. Checks matching no device
+ * with a Site fall under "No Site".
+ *
+ * Cards marked live show the current state of the checks. The others read the
+ * check log over the selected timespan, which is Cacti's own graph timespan
+ * (a preset such as Last Day, or a custom From/To range).
+ */
+
+include_once(__DIR__ . '/dashboard_common.php');
+
+/** The number of time buckets the trend cards split the timespan into. */
+const SERVCHECK_DASH_BUCKETS = 24;
+
+/** The most status tiles the status grid draws before it truncates. */
+const SERVCHECK_DASH_GRID_MAX = 200;
+
+/**
+ * The host part of a service check hostname, as a Cacti device would record
+ * it: lower case, without a ':port' suffix or the brackets around an IPv6
+ * address ('Web1.example.com:8443' is 'web1.example.com', '[2001:db8::1]:443'
+ * is '2001:db8::1'). A bare IPv6 address is left as it is.
+ *
+ * @param string $hostname The plugin_servcheck_test hostname or ipaddress.
+ *
+ * @return string
+ */
+function servcheck_fleet_normalize_host(string $hostname): string {
+	$hostname = strtolower(trim($hostname));
+
+	if (str_starts_with($hostname, '[')) {
+		$end = strpos($hostname, ']');
+
+		return $end === false ? substr($hostname, 1) : substr($hostname, 1, $end - 1);
+	}
+
+	if (substr_count($hostname, ':') === 1) {
+		return (string) strstr($hostname, ':', true);
+	}
+
+	return $hostname;
+}
+
+/**
+ * Map each service check to the Sites of the Cacti devices it matches.
+ *
+ * @param array $tests Rows with id, hostname and ipaddress.
+ * @param array $hosts Rows with hostname and site_id (devices not deleted).
+ *
+ * @return array<int, int[]> Site ids (none for no Site) keyed by service check id.
+ */
+function servcheck_fleet_test_sites(array $tests, array $hosts): array {
+	$by_name = [];
+
+	foreach ($hosts as $host) {
+		if ((int) $host['site_id'] > 0) {
+			$by_name[strtolower(trim((string) $host['hostname']))][] = (int) $host['site_id'];
+		}
+	}
+
+	$map = [];
+
+	foreach ($tests as $test) {
+		$sites = [];
+
+		foreach ([(string) $test['hostname'], (string) $test['ipaddress']] as $name) {
+			$name = servcheck_fleet_normalize_host($name);
+
+			if ($name !== '' && isset($by_name[$name])) {
+				$sites = array_merge($sites, $by_name[$name]);
+			}
+		}
+
+		$map[(int) $test['id']] = array_values(array_unique($sites));
+	}
+
+	return $map;
+}
+
+/**
+ * The Sites of every service check, from the Cacti devices they match.
+ * Memoized for the request.
+ *
+ * @return array<int, int[]> Site ids keyed by service check id.
+ */
+function servcheck_fleet_site_map(): array {
+	static $map = null;
+
+	if ($map !== null) {
+		return $map;
+	}
+
+	$tests = db_fetch_assoc('SELECT id, hostname, ipaddress
+		FROM plugin_servcheck_test');
+
+	$tests = is_array($tests) ? $tests : [];
+	$names = [];
+
+	foreach ($tests as $test) {
+		foreach ([(string) $test['hostname'], (string) $test['ipaddress']] as $name) {
+			$name = servcheck_fleet_normalize_host($name);
+
+			if ($name !== '') {
+				$names[$name] = true;
+			}
+		}
+	}
+
+	$hosts = [];
+
+	if ($names !== []) {
+		$hosts = db_fetch_assoc_prepared("SELECT hostname, site_id
+			FROM host
+			WHERE deleted = ''
+			AND hostname IN (" . implode(',', array_fill(0, cacti_sizeof($names), '?')) . ')',
+			array_keys($names));
+	}
+
+	$map = servcheck_fleet_test_sites($tests, is_array($hosts) ? $hosts : []);
+
+	return $map;
+}
+
+/**
+ * The service checks in a Site scope.
+ *
+ * @param int   $site The site id, or 0 for checks without a Site.
+ * @param array $map  A servcheck_fleet_site_map() value.
+ *
+ * @return int[] Service check ids.
+ */
+function servcheck_fleet_scope_ids(int $site, array $map): array {
+	$ids = [];
+
+	foreach ($map as $id => $sites) {
+		if ($site === 0 ? $sites === [] : in_array($site, $sites, true)) {
+			$ids[] = (int) $id;
+		}
+	}
+
+	return $ids;
+}
+
+/**
+ * The service check condition (over alias t) and bound values for a Site scope.
+ *
+ * @param int $site The site id, 0 for no Site, or -1 for all.
+ *
+ * @return array{0: string, 1: array}
+ */
+function servcheck_fleet_scope(int $site): array {
+	if ($site < 0) {
+		return ['1=1', []];
+	}
+
+	$ids = servcheck_fleet_scope_ids($site, servcheck_fleet_site_map());
+
+	return [$ids === [] ? '1=0' : 't.id IN (' . implode(',', $ids) . ')', []];
+}
+
+/**
+ * The Site picker options: All Sites, each Site holding a device that a
+ * service check matches, and "No Site" when some checks match no such device.
+ *
+ * @return array<int, string>
+ */
+function servcheck_fleet_site_options(): array {
+	static $options = null;
+
+	if ($options !== null) {
+		return $options;
+	}
+
+	$options = [-1 => __('All Sites', 'servcheck')];
+	$present = [];
+	$no_site = false;
+
+	foreach (servcheck_fleet_site_map() as $sites) {
+		$no_site = $no_site || $sites === [];
+
+		foreach ($sites as $site) {
+			$present[$site] = true;
+		}
+	}
+
+	if ($present !== []) {
+		$rows = db_fetch_assoc('SELECT id, name
+			FROM sites
+			WHERE id IN (' . implode(',', array_map('intval', array_keys($present))) . ')
+			ORDER BY name');
+
+		foreach ((is_array($rows) ? $rows : []) as $row) {
+			$options[(int) $row['id']] = (string) $row['name'];
+		}
+	}
+
+	if ($no_site) {
+		$options[0] = __('No Site', 'servcheck');
+	}
+
+	return $options;
+}
+
+/**
+ * Resolve the Site the dashboard is scoped to. A requested Site the picker
+ * offers wins and is remembered; otherwise the remembered Site is used while
+ * the picker still offers it, and All Sites when it does not, so the picker
+ * always shows the scope the cards are drawn for.
+ *
+ * @return int The site id, 0 for checks without a Site, or -1 for all.
+ */
+function servcheck_fleet_resolve_site(): int {
+	$options = servcheck_fleet_site_options();
+
+	if (isset_request_var('site')) {
+		$candidate = (string) get_nfilter_request_var('site');
+
+		if (preg_match('/^-?[0-9]+$/', $candidate) && array_key_exists((int) $candidate, $options)) {
+			if ((int) read_user_setting('servcheck_dash_site', -1) !== (int) $candidate) {
+				set_user_setting('servcheck_dash_site', (int) $candidate);
+			}
+
+			return (int) $candidate;
+		}
+	}
+
+	$stored = (int) read_user_setting('servcheck_dash_site', -1);
+
+	return array_key_exists($stored, $options) ? $stored : -1;
+}
+
+/**
+ * Classify a service check the way the Tests list colours its rows, except
+ * that a check not tested yet is 'pending' rather than an error, and a check
+ * without a duration trigger is never 'duration'.
+ *
+ * @param array $test A plugin_servcheck_test row.
+ *
+ * @return string A $servcheck_states key, or 'pending'.
+ */
+function servcheck_fleet_state(array $test): string {
+	$result = (string) ($test['last_result'] ?? 'not yet');
+
+	if (($test['enabled'] ?? '') === '') {
+		return 'disabled';
+	}
+
+	if ($result === 'not yet') {
+		return 'pending';
+	}
+
+	if ($result === 'ok' && (float) ($test['duration_trigger'] ?? 0) > 0 && (int) ($test['duration_count'] ?? 0) > 0 && (int) ($test['triggered_duration'] ?? 0) >= (int) $test['duration_count']) {
+		return 'duration';
+	}
+
+	if ((int) ($test['failures'] ?? 0) > 0 && (int) $test['failures'] < (int) ($test['downtrigger'] ?? 0)) {
+		return 'failing';
+	}
+
+	if ($result === 'ok' && ($test['last_result_search'] ?? '') === 'not ok') {
+		return 'warning';
+	}
+
+	return $result === 'ok' ? 'ok' : 'error';
+}
+
+/**
+ * The Card API severity of a service check state.
+ *
+ * @param string $state A servcheck_fleet_state() value.
+ *
+ * @return string 'up', 'warn', 'down' or 'none'.
+ */
+function servcheck_fleet_state_severity(string $state): string {
+	switch ($state) {
+		case 'ok':
+			return 'up';
+		case 'duration':
+		case 'warning':
+		case 'failing':
+			return 'warn';
+		case 'error':
+			return 'down';
+		default:
+			return 'none';
+	}
+}
+
+/**
+ * The display labels of the service check states, worst first.
+ *
+ * @return array<string, string>
+ */
+function servcheck_fleet_state_labels(): array {
+	return [
+		'error'    => __('Error', 'servcheck'),
+		'failing'  => __('Failing', 'servcheck'),
+		'warning'  => __('Warning', 'servcheck'),
+		'duration' => __('Long duration', 'servcheck'),
+		'ok'       => __('Ok', 'servcheck'),
+		'pending'  => __('Not tested yet', 'servcheck'),
+		'disabled' => __('Disabled', 'servcheck'),
+	];
+}
+
+/**
+ * The protocol family of a service check type ('web_https' is 'web').
+ *
+ * @param string $type The plugin_servcheck_test.type value.
+ *
+ * @return string
+ */
+function servcheck_fleet_family(string $type): string {
+	$family = strtok($type, '_');
+
+	return ($family === false || $family === '') ? 'other' : $family;
+}
+
+/**
+ * The display label of a protocol family.
+ *
+ * @param string $family A servcheck_fleet_family() value.
+ *
+ * @return string
+ */
+function servcheck_fleet_family_label(string $family): string {
+	$labels = [
+		'web'  => __('HTTP', 'servcheck'),
+		'mail' => __('Mail', 'servcheck'),
+		'dns'  => __('DNS', 'servcheck'),
+		'ldap' => __('LDAP', 'servcheck'),
+		'ftp'  => __('FTP/TFTP/SCP', 'servcheck'),
+		'smb'  => __('SMB', 'servcheck'),
+		'mqtt' => __('MQTT', 'servcheck'),
+		'rest' => __('REST API', 'servcheck'),
+		'snmp' => __('SNMP', 'servcheck'),
+		'ssh'  => __('SSH/SFTP', 'servcheck'),
+	];
+
+	return $labels[$family] ?? __('Other', 'servcheck');
+}
+
+/**
+ * Whether a service check would notify anyone when it fails: notifications
+ * are on and it has at least one recipient (Cacti accounts, a notification
+ * list or extra addresses).
+ *
+ * @param array $test A plugin_servcheck_test row.
+ *
+ * @return string 'notifies', 'no_recipients' or 'off'.
+ */
+function servcheck_fleet_alerting(array $test): string {
+	if (($test['notify'] ?? '') === '') {
+		return 'off';
+	}
+
+	if (trim((string) ($test['notify_accounts'] ?? '')) !== '' || (int) ($test['notify_list'] ?? 0) > 0 || trim((string) ($test['notify_extra'] ?? '')) !== '') {
+		return 'notifies';
+	}
+
+	return 'no_recipients';
+}
+
+/**
+ * The expiry bucket of a certificate.
+ *
+ * @param int $expires The expiry time (Unix seconds).
+ * @param int $now     The current time.
+ *
+ * @return string 'expired', 'd7', 'd30', 'd90' or 'later'.
+ */
+function servcheck_fleet_cert_bucket(int $expires, int $now): string {
+	$days = ($expires - $now) / 86400;
+
+	if ($days < 0) {
+		return 'expired';
+	}
+
+	if ($days < 7) {
+		return 'd7';
+	}
+
+	if ($days < 30) {
+		return 'd30';
+	}
+
+	return $days < 90 ? 'd90' : 'later';
+}
+
+/**
+ * The severity of an availability percentage against the 99% and 99.9% marks.
+ *
+ * @param float|null $pct The availability.
+ *
+ * @return string
+ */
+function servcheck_fleet_availability_severity(?float $pct): string {
+	if ($pct === null) {
+		return 'none';
+	}
+
+	return $pct >= 99.9 ? 'up' : ($pct >= 99 ? 'warn' : 'down');
+}
+
+/**
+ * Place an availability on the gauge, which spans 90-100% so the 99% and 99.9%
+ * marks stand apart; anything below 90% pins the needle at the left.
+ *
+ * @param float $pct The availability.
+ *
+ * @return float The gauge fill, 0-100.
+ */
+function servcheck_fleet_gauge_fill(float $pct): float {
+	return max(0.0, min(100.0, ($pct - 90) * 10));
+}
+
+/**
+ * Resolve the timespan the log-based cards cover from Cacti's graph timespan
+ * session (a preset or a custom From/To range).
+ *
+ * @return array{begin: int, end: int, custom: bool, preset: int}
+ */
+function servcheck_fleet_window(): array {
+	static $window = null;
+
+	if ($window !== null) {
+		return $window;
+	}
+
+	global $config;
+
+	include($config['base_path'] . '/lib/timespan_settings.php');
+
+	$end   = (int) ($_SESSION['sess_current_timespan_end_now'] ?? time());
+	$begin = (int) ($_SESSION['sess_current_timespan_begin_now'] ?? ($end - 86400));
+
+	$window = [
+		'begin'  => min($begin, $end - 60),
+		'end'    => $end,
+		'custom' => (int) ($_SESSION['sess_current_timespan'] ?? -1) === 0,
+		'preset' => (int) ($_SESSION['sess_current_timespan'] ?? 7),
+	];
+
+	return $window;
+}
+
+/**
+ * The hint describing a timespan card: the timespan and, when the timespan
+ * reaches back past the log retention, how far back the log goes.
+ *
+ * @param array  $window    A servcheck_fleet_window() value.
+ * @param string $measure   What the card measures.
+ * @param int    $retention The log retention in days (0 keeps logs forever).
+ * @param int    $now       The current time.
+ *
+ * @return string
+ */
+function servcheck_fleet_window_hint(array $window, string $measure, int $retention, int $now): string {
+	global $graph_timespans;
+
+	if ($window['custom'] || !isset($graph_timespans[$window['preset']])) {
+		$span = __('%s to %s', date('Y-m-d H:i', $window['begin']), date('Y-m-d H:i', $window['end']), 'servcheck');
+	} else {
+		$span = $graph_timespans[$window['preset']];
+	}
+
+	$hint = $measure . ' · ' . $span;
+
+	if ($retention > 0 && $window['begin'] < $now - $retention * 86400) {
+		$hint .= ' · ' . __('logs are kept for %d days', $retention, 'servcheck');
+	}
+
+	return $hint;
+}
+
+/**
+ * The hint of a card showing the current state of the checks.
+ *
+ * @param string $measure What the card measures.
+ *
+ * @return string
+ */
+function servcheck_fleet_live_hint(string $measure): string {
+	return $measure . ' · ' . __('now', 'servcheck');
+}
+
+/**
+ * The width of one trend bucket, in seconds.
+ *
+ * @param array $window A servcheck_fleet_window() value.
+ *
+ * @return int
+ */
+function servcheck_fleet_bucket_seconds(array $window): int {
+	return max(60, (int) ceil(($window['end'] - $window['begin']) / SERVCHECK_DASH_BUCKETS));
+}
+
+/**
+ * Spread bucketed rows over every bucket of the timespan, leaving buckets
+ * with no run as null so trend lines skip them rather than drop to zero.
+ *
+ * @param array  $rows    Rows with a 'bucket' index and the value column.
+ * @param string $column  The value column.
+ * @param mixed  $missing The value of a bucket with no row.
+ *
+ * @return array The values, oldest first.
+ */
+function servcheck_fleet_series(array $rows, string $column, $missing = null): array {
+	$series = array_fill(0, SERVCHECK_DASH_BUCKETS, $missing);
+
+	foreach ($rows as $row) {
+		$bucket = (int) $row['bucket'];
+
+		if ($bucket >= 0 && $bucket < SERVCHECK_DASH_BUCKETS) {
+			$series[$bucket] = is_numeric($row[$column]) ? (float) $row[$column] : $missing;
+		}
+	}
+
+	return $series;
+}
+
+/**
+ * A "nice" full-scale value at or above a maximum (1, 2 or 5 times a power of
+ * ten), so the scale captions read well.
+ *
+ * @param float $max The largest value to show.
+ *
+ * @return float
+ */
+function servcheck_fleet_nice_scale(float $max): float {
+	if ($max <= 0 || !is_finite($max)) {
+		return 1.0;
+	}
+
+	$power = 10 ** floor(log10($max));
+
+	foreach ([1, 2, 5, 10] as $step) {
+		if ($max <= $step * $power) {
+			return $step * $power;
+		}
+	}
+
+	return 10 * $power;
+}
+
+/**
+ * The scoped service checks with their dashboard state. Memoized per Site.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return array<int, array> Keyed by service check id.
+ */
+function servcheck_fleet_tests(int $site): array {
+	static $cache = [];
+
+	if (!array_key_exists($site, $cache)) {
+		[$where, $params] = servcheck_fleet_scope($site);
+
+		$rows = db_fetch_assoc_prepared("SELECT t.id, t.name, t.type, t.enabled, t.notify, t.notify_list,
+			t.notify_accounts, t.notify_extra, t.poller_id, t.hostname, t.checkcert, t.last_check,
+			t.last_result, t.last_result_search, t.last_error, t.last_duration, t.duration_trigger,
+			t.duration_count, t.triggered_duration, t.failures, t.downtrigger
+			FROM plugin_servcheck_test AS t
+			WHERE $where
+			ORDER BY t.name",
+			$params);
+
+		$cache[$site] = [];
+
+		foreach ((is_array($rows) ? $rows : []) as $row) {
+			$row['state'] = servcheck_fleet_state($row);
+
+			$cache[$site][(int) $row['id']] = $row;
+		}
+	}
+
+	return $cache[$site];
+}
+
+/**
+ * Count the scoped service checks per state.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return array<string, int> Keyed like servcheck_fleet_state_labels().
+ */
+function servcheck_fleet_state_counts(int $site): array {
+	$counts = array_fill_keys(array_keys(servcheck_fleet_state_labels()), 0);
+
+	foreach (servcheck_fleet_tests($site) as $test) {
+		$counts[$test['state']]++;
+	}
+
+	return $counts;
+}
+
+/**
+ * The log condition and bound values for a time range over the scoped checks,
+ * joining the log (alias l) to its check (alias t).
+ *
+ * @param int $site  The Site scope.
+ * @param int $begin The range start (Unix seconds, inclusive).
+ * @param int $end   The range end (Unix seconds, exclusive).
+ *
+ * @return array{0: string, 1: array}
+ */
+function servcheck_fleet_log_scope(int $site, int $begin, int $end): array {
+	[$where, $params] = servcheck_fleet_scope($site);
+
+	return ["l.last_check >= ? AND l.last_check < ? AND $where", array_merge([date('Y-m-d H:i:s', $begin), date('Y-m-d H:i:s', $end)], $params)];
+}
+
+/**
+ * Per-check run totals and response times over a time range. Memoized.
+ *
+ * @param int $site  The Site scope.
+ * @param int $begin The range start.
+ * @param int $end   The range end.
+ *
+ * @return array<int, array> Keyed by service check id: ok, bad, runs, avg, min, max.
+ */
+function servcheck_fleet_log_totals(int $site, int $begin, int $end): array {
+	static $cache = [];
+
+	$key = $site . '|' . $begin . '|' . $end;
+
+	if (!array_key_exists($key, $cache)) {
+		[$where, $params] = servcheck_fleet_log_scope($site, $begin, $end);
+
+		$rows = db_fetch_assoc_prepared("SELECT l.test_id, SUM(l.result = 'ok') AS ok, SUM(l.result = 'error') AS bad,
+			COUNT(*) AS runs, AVG(l.duration) AS avg, MIN(l.duration) AS min, MAX(l.duration) AS max
+			FROM plugin_servcheck_log AS l
+			INNER JOIN plugin_servcheck_test AS t
+			ON t.id = l.test_id
+			WHERE $where
+			GROUP BY l.test_id",
+			$params);
+
+		$cache[$key] = [];
+
+		foreach ((is_array($rows) ? $rows : []) as $row) {
+			$cache[$key][(int) $row['test_id']] = $row;
+		}
+	}
+
+	return $cache[$key];
+}
+
+/**
+ * Successful and failed runs summed over every scoped check in a time range.
+ *
+ * @param int $site  The Site scope.
+ * @param int $begin The range start.
+ * @param int $end   The range end.
+ *
+ * @return array{ok: int, bad: int}
+ */
+function servcheck_fleet_run_totals(int $site, int $begin, int $end): array {
+	$totals = ['ok' => 0, 'bad' => 0];
+
+	foreach (servcheck_fleet_log_totals($site, $begin, $end) as $row) {
+		$totals['ok']  += (int) $row['ok'];
+		$totals['bad'] += (int) $row['bad'];
+	}
+
+	return $totals;
+}
+
+/**
+ * The availability of a set of runs: successful runs out of all decided runs.
+ *
+ * @param int $ok  Successful runs.
+ * @param int $bad Failed runs.
+ *
+ * @return float|null Null when there were no runs.
+ */
+function servcheck_fleet_availability(int $ok, int $bad): ?float {
+	return ($ok + $bad) > 0 ? $ok / ($ok + $bad) * 100 : null;
+}
+
+/**
+ * Bucketed run figures over the timespan, for every scoped check together or
+ * per check.
+ *
+ * @param int   $site     The Site scope.
+ * @param array $window   A servcheck_fleet_window() value.
+ * @param int[] $test_ids Limit to and group by these checks; [] for all, together.
+ *
+ * @return array Rows with test_id (when grouped), bucket, bad and avg.
+ */
+function servcheck_fleet_buckets(int $site, array $window, array $test_ids = []): array {
+	[$where, $params] = servcheck_fleet_log_scope($site, $window['begin'], $window['end']);
+
+	$group  = 'bucket';
+	$select = '';
+
+	if ($test_ids !== []) {
+		$where .= ' AND l.test_id IN (' . implode(',', array_map('intval', $test_ids)) . ')';
+		$group  = 'l.test_id, bucket';
+		$select = 'l.test_id, ';
+	}
+
+	$rows = db_fetch_assoc_prepared("SELECT $select FLOOR((UNIX_TIMESTAMP(l.last_check) - UNIX_TIMESTAMP(?)) / ?) AS bucket,
+		SUM(l.result = 'error') AS bad, AVG(l.duration) AS avg
+		FROM plugin_servcheck_log AS l
+		INNER JOIN plugin_servcheck_test AS t
+		ON t.id = l.test_id
+		WHERE $where
+		GROUP BY $group",
+		array_merge([date('Y-m-d H:i:s', $window['begin']), servcheck_fleet_bucket_seconds($window)], $params));
+
+	return is_array($rows) ? $rows : [];
+}
+
+/**
+ * The latest recorded certificate expiry of each scoped check that verifies
+ * certificates.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return array<int, int> Expiry time (Unix seconds) keyed by service check id.
+ */
+function servcheck_fleet_cert_expiry(int $site): array {
+	$ids = [];
+
+	foreach (servcheck_fleet_tests($site) as $id => $test) {
+		if ($test['enabled'] === 'on' && $test['checkcert'] === 'on') {
+			$ids[] = (int) $id;
+		}
+	}
+
+	if ($ids === []) {
+		return [];
+	}
+
+	$rows = db_fetch_assoc("SELECT l.test_id, UNIX_TIMESTAMP(l.cert_expire) AS expires
+		FROM plugin_servcheck_log AS l
+		INNER JOIN (
+			SELECT test_id, MAX(id) AS id
+			FROM plugin_servcheck_log
+			WHERE test_id IN (" . implode(',', $ids) . ")
+			AND cert_expire > '2000-01-01'
+			GROUP BY test_id
+		) AS latest
+		ON latest.id = l.id");
+
+	$expiry = [];
+
+	foreach ((is_array($rows) ? $rows : []) as $row) {
+		$expiry[(int) $row['test_id']] = (int) $row['expires'];
+	}
+
+	return $expiry;
+}
+
+/**
+ * The log retention, in days; 0 keeps logs forever.
+ *
+ * @return int
+ */
+function servcheck_fleet_retention(): int {
+	return max(0, (int) read_config_option('servcheck_data_retention'));
+}
+
+/**
+ * The dashboard's card registry, in default order. The poller card appears
+ * only when the scoped checks run on more than one data collector, and the
+ * duration card only when a scoped check has a duration trigger.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return array<string, array{title: string, span: int, expandable: bool}>
+ */
+function servcheck_fleet_card_meta(int $site): array {
+	$tests    = servcheck_fleet_tests($site);
+	$pollers  = [];
+	$triggers = false;
+
+	foreach ($tests as $test) {
+		$pollers[(int) $test['poller_id']] = true;
+		$triggers = $triggers || ($test['enabled'] === 'on' && (float) $test['duration_trigger'] > 0);
+	}
+
+	$meta = [
+		'health'       => ['title' => __('Service Health', 'servcheck'),          'span' => 4, 'expandable' => false],
+		'availability' => ['title' => __('Availability', 'servcheck'),            'span' => 2, 'expandable' => false],
+		'certs'        => ['title' => __('Certificate Expiry', 'servcheck'),      'span' => 2, 'expandable' => true],
+		'grid'         => ['title' => __('Status Grid', 'servcheck'),             'span' => 8, 'expandable' => true],
+		'protocols'    => ['title' => __('Results by Protocol', 'servcheck'),     'span' => 4, 'expandable' => true],
+		'mix'          => ['title' => __('Protocol Mix', 'servcheck'),            'span' => 2, 'expandable' => false],
+		'alerting'     => ['title' => __('Alert Coverage', 'servcheck'),          'span' => 2, 'expandable' => false],
+		'failures'     => ['title' => __('Failed Runs', 'servcheck'),             'span' => 4, 'expandable' => false],
+		'latency'      => ['title' => __('Response Time by Protocol', 'servcheck'), 'span' => 4, 'expandable' => true],
+		'slowest'      => ['title' => __('Slowest Checks', 'servcheck'),          'span' => 4, 'expandable' => false],
+	];
+
+	if ($triggers) {
+		$meta['triggers'] = ['title' => __('Closest to Duration Trigger', 'servcheck'), 'span' => 4, 'expandable' => true];
+	}
+
+	$meta['offenders'] = ['title' => __('Top Offenders', 'servcheck'), 'span' => 8, 'expandable' => true];
+
+	if (cacti_sizeof($pollers) > 1) {
+		$meta['pollers'] = ['title' => __('Checks by Data Collector', 'servcheck'), 'span' => 4, 'expandable' => true];
+	}
+
+	return $meta;
+}
+
+/**
+ * Service Health: the share of tested checks that are OK and a tile per state.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_health(int $site): string {
+	$counts = servcheck_fleet_state_counts($site);
+	$total  = array_sum($counts);
+
+	if ($total === 0) {
+		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
+	}
+
+	$tested = $total - $counts['disabled'] - $counts['pending'];
+	$pct    = $tested > 0 ? $counts['ok'] / $tested * 100 : null;
+	$tiles  = [];
+
+	foreach (servcheck_fleet_state_labels() as $state => $label) {
+		$tiles[] = [
+			'value'    => number_format_i18n($counts[$state], 0),
+			'label'    => $label,
+			'severity' => $counts[$state] > 0 ? servcheck_fleet_state_severity($state) : 'none',
+		];
+	}
+
+	return '<div class="servcheckDashSplit">'
+		. servcheck_dash_ring($pct ?? 0.0, servcheck_dash_pct($pct), __('%s of %s OK', number_format_i18n($counts['ok'], 0), number_format_i18n($tested, 0), 'servcheck'), $pct === null ? 'none' : ($pct >= 100 ? 'up' : ($counts['error'] > 0 ? 'down' : 'warn')))
+		. servcheck_dash_tiles($tiles)
+		. '</div>';
+}
+
+/**
+ * Availability: successful runs out of all runs over the timespan on a gauge
+ * spanning 90-100%, and the failed runs compared with the previous timespan.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_availability(int $site): string {
+	$window   = servcheck_fleet_window();
+	$length   = $window['end'] - $window['begin'];
+	$current  = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+	$previous = servcheck_fleet_run_totals($site, $window['begin'] - $length, $window['begin']);
+	$pct      = servcheck_fleet_availability($current['ok'], $current['bad']);
+
+	if ($pct === null) {
+		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
+	}
+
+	return servcheck_dash_gauge(servcheck_fleet_gauge_fill($pct), servcheck_dash_pct($pct),
+			__('%s runs', number_format_i18n($current['ok'] + $current['bad'], 0), 'servcheck'),
+			servcheck_fleet_availability_severity($pct), [90, 99])
+		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_dash_delta($current['bad'], $previous['bad']), false);
+}
+
+/**
+ * Certificate Expiry: the checks verifying certificates per expiry bucket and
+ * those expiring within 30 days.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_certs(int $site): string {
+	$expiry = servcheck_fleet_cert_expiry($site);
+
+	if ($expiry === []) {
+		return servcheck_dash_empty(__('No enabled check has recorded a certificate.', 'servcheck'));
+	}
+
+	$now     = time();
+	$labels  = [
+		'expired' => [__('Expired', 'servcheck'), 'down'],
+		'd7'      => [__('Under 7 days', 'servcheck'), 'down'],
+		'd30'     => [__('Under 30 days', 'servcheck'), 'warn'],
+		'd90'     => [__('Under 90 days', 'servcheck'), 'up'],
+		'later'   => [__('90 days or more', 'servcheck'), 'up'],
+	];
+	$counts  = array_fill_keys(array_keys($labels), 0);
+	$tests   = servcheck_fleet_tests($site);
+	$soonest = [];
+
+	foreach ($expiry as $id => $expires) {
+		$bucket = servcheck_fleet_cert_bucket($expires, $now);
+		$counts[$bucket]++;
+
+		if (in_array($bucket, ['expired', 'd7', 'd30'], true)) {
+			$soonest[$id] = $expires;
+		}
+	}
+
+	$tiles = [];
+
+	foreach ($labels as $bucket => $label) {
+		$tiles[] = ['value' => number_format_i18n($counts[$bucket], 0), 'label' => $label[0], 'severity' => $counts[$bucket] > 0 ? $label[1] : 'none'];
+	}
+
+	$html = servcheck_dash_tiles($tiles);
+
+	if ($soonest !== []) {
+		asort($soonest);
+
+		$html .= '<table class="servcheckDashTable"><thead><tr>' . servcheck_dash_th(__('Service Check', 'servcheck')) . servcheck_dash_th(__('Days Left', 'servcheck'), true) . '</tr></thead><tbody>';
+
+		foreach ($soonest as $id => $expires) {
+			$days = (int) floor(($expires - $now) / 86400);
+
+			$html .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
+				. servcheck_dash_num_td(number_format_i18n($days, 0), $days) . '</tr>';
+		}
+
+		$html .= '</tbody></table>';
+	}
+
+	return $html;
+}
+
+/**
+ * Status Grid: one tile per check, worst state first, linked to its history.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_grid(int $site): string {
+	$tests = servcheck_fleet_tests($site);
+
+	if ($tests === []) {
+		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
+	}
+
+	$labels = servcheck_fleet_state_labels();
+	$rank   = array_flip(array_keys($labels));
+
+	uasort($tests, function (array $a, array $b) use ($rank): int {
+		return [$rank[$a['state']], strtolower($a['name'])] <=> [$rank[$b['state']], strtolower($b['name'])];
+	});
+
+	$tiles = [];
+
+	foreach (array_slice($tests, 0, SERVCHECK_DASH_GRID_MAX, true) as $id => $test) {
+		$detail  = servcheck_fleet_family_label(servcheck_fleet_family((string) $test['type'])) . ' · ' . $test['hostname'];
+		$detail .= ($test['state'] === 'error' && (string) $test['last_error'] !== '') ? ' · ' . $test['last_error'] : '';
+
+		$tiles[] = [
+			'value'    => $labels[$test['state']],
+			'label'    => $test['name'],
+			'severity' => servcheck_fleet_state_severity($test['state']),
+			'title'    => $detail,
+			'href'     => servcheck_dash_history_url((int) $id),
+		];
+	}
+
+	$html = '<div class="servcheckDashGrid">' . servcheck_dash_tiles($tiles) . '</div>';
+
+	if (cacti_sizeof($tests) > SERVCHECK_DASH_GRID_MAX) {
+		$html .= '<p class="servcheckDashNote">' . __esc('Showing the %d worst of %d checks. Use the Tests tab for the rest.', SERVCHECK_DASH_GRID_MAX, cacti_sizeof($tests), 'servcheck') . '</p>';
+	}
+
+	return $html;
+}
+
+/**
+ * Group the scoped checks by protocol family, largest family first.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return array<string, array> Each family's checks keyed by id.
+ */
+function servcheck_fleet_by_family(int $site): array {
+	$families = [];
+
+	foreach (servcheck_fleet_tests($site) as $id => $test) {
+		$families[servcheck_fleet_family((string) $test['type'])][$id] = $test;
+	}
+
+	uksort($families, function (string $a, string $b) use ($families): int {
+		return [cacti_sizeof($families[$b]), $a] <=> [cacti_sizeof($families[$a]), $b];
+	});
+
+	return $families;
+}
+
+/**
+ * Results by Protocol: a stacked bar of the check states of each family.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_protocols(int $site): string {
+	$families = servcheck_fleet_by_family($site);
+
+	if ($families === []) {
+		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
+	}
+
+	$html = '';
+
+	foreach ($families as $family => $tests) {
+		$counts = ['up' => 0, 'warn' => 0, 'down' => 0, 'none' => 0];
+
+		foreach ($tests as $test) {
+			$counts[servcheck_fleet_state_severity($test['state'])]++;
+		}
+
+		$html .= '<div class="servcheckDashFamily"><div class="ccBarHead"><span>' . html_escape(servcheck_fleet_family_label($family)) . '</span>'
+			. '<span>' . __esc('%s of %s OK', number_format_i18n($counts['up'], 0), number_format_i18n(cacti_sizeof($tests), 0), 'servcheck') . '</span></div>'
+			. servcheck_dash_stack([
+				['count' => $counts['up'],   'severity' => 'up',   'label' => __('OK', 'servcheck')],
+				['count' => $counts['warn'], 'severity' => 'warn', 'label' => __('Warning', 'servcheck')],
+				['count' => $counts['down'], 'severity' => 'down', 'label' => __('Error', 'servcheck')],
+				['count' => $counts['none'], 'severity' => 'none', 'label' => __('Disabled or not tested', 'servcheck')],
+			])
+			. '</div>';
+	}
+
+	return $html;
+}
+
+/**
+ * Protocol Mix: the share of checks per protocol family.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_mix(int $site): string {
+	$segments = [];
+	$total    = 0;
+
+	foreach (servcheck_fleet_by_family($site) as $family => $tests) {
+		$segments[] = ['count' => cacti_sizeof($tests), 'label' => servcheck_fleet_family_label($family)];
+		$total     += cacti_sizeof($tests);
+	}
+
+	if ($total === 0) {
+		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
+	}
+
+	// the shared series palette has six colours, so fold the smallest families
+	// into one segment rather than repeat a colour
+	if (cacti_sizeof($segments) > 6) {
+		$rest       = array_slice($segments, 5);
+		$segments   = array_slice($segments, 0, 5);
+		$segments[] = ['count' => array_sum(array_column($rest, 'count')), 'label' => __('Other', 'servcheck')];
+	}
+
+	return servcheck_dash_donut($segments, number_format_i18n($total, 0), __('checks', 'servcheck'));
+}
+
+/**
+ * Alert Coverage: the share of enabled checks that notify someone on failure.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_alerting(int $site): string {
+	$counts = ['notifies' => 0, 'no_recipients' => 0, 'off' => 0];
+
+	foreach (servcheck_fleet_tests($site) as $test) {
+		if ($test['enabled'] === 'on') {
+			$counts[servcheck_fleet_alerting($test)]++;
+		}
+	}
+
+	$total = array_sum($counts);
+
+	if ($total === 0) {
+		return servcheck_dash_empty(__('No enabled service checks in this scope.', 'servcheck'));
+	}
+
+	$pct = $counts['notifies'] / $total * 100;
+
+	// the filled cells are the checks that notify, so they are always drawn as
+	// good; checks without recipients raise the card's header accent instead
+	return servcheck_dash_waffle($pct, __('%s of enabled checks notify someone when they fail', servcheck_dash_pct($pct), 'servcheck'), 'up')
+		. servcheck_dash_stack([
+			['count' => $counts['notifies'],      'severity' => 'up',   'label' => __('Notifies', 'servcheck')],
+			['count' => $counts['no_recipients'], 'severity' => 'down', 'label' => __('No recipients', 'servcheck')],
+			['count' => $counts['off'],           'severity' => 'none', 'label' => __('Notifications off', 'servcheck')],
+		]);
+}
+
+/**
+ * Failed Runs: failed runs per time bucket over the timespan, with the total
+ * compared with the previous timespan.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_failures(int $site): string {
+	$window   = servcheck_fleet_window();
+	$length   = $window['end'] - $window['begin'];
+	$current  = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+	$previous = servcheck_fleet_run_totals($site, $window['begin'] - $length, $window['begin']);
+
+	if ($current['ok'] + $current['bad'] === 0) {
+		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
+	}
+
+	$series = servcheck_fleet_series(servcheck_fleet_buckets($site, $window), 'bad', 0);
+
+	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_dash_delta($current['bad'], $previous['bad']), false)
+		. servcheck_dash_columns($series, __('Failed runs per %s', servcheck_fleet_bucket_label($window), 'servcheck'), $current['bad'] > 0 ? 'down' : 'up')
+		. '<p class="servcheckDashNote">' . __esc('Each column is %s; oldest on the left.', servcheck_fleet_bucket_label($window), 'servcheck') . '</p>';
+}
+
+/**
+ * A readable width of one trend bucket ('1 h', '15 min'), abbreviated so it
+ * needs no plural forms.
+ *
+ * @param array $window A servcheck_fleet_window() value.
+ *
+ * @return string
+ */
+function servcheck_fleet_bucket_label(array $window): string {
+	$seconds = servcheck_fleet_bucket_seconds($window);
+
+	if ($seconds >= 86400) {
+		return __('%s d', number_format_i18n($seconds / 86400, $seconds % 86400 === 0 ? 0 : 1), 'servcheck');
+	}
+
+	if ($seconds >= 3600) {
+		return __('%s h', number_format_i18n($seconds / 3600, $seconds % 3600 === 0 ? 0 : 1), 'servcheck');
+	}
+
+	return __('%s min', number_format_i18n($seconds / 60, 0), 'servcheck');
+}
+
+/**
+ * Response Time by Protocol: the spread of each check's average response time
+ * over the timespan, as one box plot per protocol family.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_latency(int $site): string {
+	$window = servcheck_fleet_window();
+	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
+	$tests  = servcheck_fleet_tests($site);
+	$groups = [];
+
+	foreach ($totals as $id => $row) {
+		if (isset($tests[$id]) && is_numeric($row['avg'])) {
+			$groups[servcheck_fleet_family((string) $tests[$id]['type'])][] = (float) $row['avg'];
+		}
+	}
+
+	if ($groups === []) {
+		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
+	}
+
+	$stats = [];
+	$high  = 0.0;
+
+	foreach ($groups as $family => $values) {
+		$stats[$family] = servcheck_dash_quartiles($values);
+		$high           = max($high, $stats[$family]['max']);
+	}
+
+	uasort($stats, function (array $a, array $b): int {
+		return $b['median'] <=> $a['median'];
+	});
+
+	$scale = servcheck_fleet_nice_scale($high);
+	$html  = '';
+
+	foreach ($stats as $family => $stat) {
+		$html .= servcheck_dash_box(servcheck_fleet_family_label($family),
+			__('median %s · %d checks', servcheck_dash_duration($stat['median']), cacti_sizeof($groups[$family]), 'servcheck'),
+			$stat, $scale, 'none', servcheck_dash_duration(0), servcheck_dash_duration($scale));
+	}
+
+	return $html;
+}
+
+/**
+ * Slowest Checks: the average response time trend of the five checks with the
+ * highest average over the timespan.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_slowest(int $site): string {
+	$window = servcheck_fleet_window();
+	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
+	$tests  = servcheck_fleet_tests($site);
+
+	uasort($totals, function (array $a, array $b): int {
+		return (float) $b['avg'] <=> (float) $a['avg'];
+	});
+
+	$top = array_slice(array_keys(array_filter($totals, function (array $row): bool {
+		return is_numeric($row['avg']);
+	})), 0, 5);
+
+	if ($top === []) {
+		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
+	}
+
+	$per_test = [];
+
+	foreach (servcheck_fleet_buckets($site, $window, $top) as $row) {
+		$per_test[(int) $row['test_id']][] = $row;
+	}
+
+	$series = [];
+	$rows   = '';
+
+	foreach ($top as $id) {
+		$series[] = ['values' => servcheck_fleet_series($per_test[$id] ?? [], 'avg'), 'label' => $tests[$id]['name']];
+		$rows    .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
+			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['avg']), $totals[$id]['avg'])
+			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['max']), $totals[$id]['max']) . '</tr>';
+	}
+
+	return servcheck_dash_multiline($series, __('Average response time of the slowest checks per %s', servcheck_fleet_bucket_label($window), 'servcheck'))
+		. '<table class="servcheckDashTable"><thead><tr>' . servcheck_dash_th(__('Service Check', 'servcheck')) . servcheck_dash_th(__('Average', 'servcheck'), true) . servcheck_dash_th(__('Maximum', 'servcheck'), true) . '</tr></thead><tbody>' . $rows . '</tbody></table>';
+}
+
+/**
+ * Closest to Duration Trigger: the response time range of the checks with a
+ * duration trigger, nearest the trigger first, with the trigger marked.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_triggers(int $site): string {
+	$window = servcheck_fleet_window();
+	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
+	$rows   = [];
+
+	foreach (servcheck_fleet_tests($site) as $id => $test) {
+		$trigger = (float) $test['duration_trigger'];
+
+		if ($test['enabled'] === 'on' && $trigger > 0 && isset($totals[$id]) && is_numeric($totals[$id]['max'])) {
+			$rows[$id] = ['test' => $test, 'trigger' => $trigger, 'ratio' => (float) $totals[$id]['max'] / $trigger] + $totals[$id];
+		}
+	}
+
+	if ($rows === []) {
+		return servcheck_dash_empty(__('No check with a duration trigger ran in this timespan.', 'servcheck'));
+	}
+
+	uasort($rows, function (array $a, array $b): int {
+		return $b['ratio'] <=> $a['ratio'];
+	});
+
+	$html = '';
+
+	foreach (array_slice($rows, 0, 10, true) as $row) {
+		$scale = servcheck_fleet_nice_scale(max($row['trigger'] * 1.25, (float) $row['max']));
+		$sev   = (float) $row['max'] > $row['trigger'] ? 'down' : ((float) $row['avg'] > $row['trigger'] * 0.8 ? 'warn' : 'up');
+
+		$html .= servcheck_dash_bullet($row['test']['name'],
+			__('avg %s · max %s · trigger %s', servcheck_dash_duration($row['avg']), servcheck_dash_duration($row['max']), servcheck_dash_duration($row['trigger']), 'servcheck'),
+			(float) $row['min'], (float) $row['avg'], (float) $row['max'], $row['trigger'], $scale, $sev,
+			servcheck_dash_duration(0), servcheck_dash_duration($scale));
+	}
+
+	return $html;
+}
+
+/**
+ * Top Offenders: the checks with failed runs in the timespan, most failures
+ * first, with each one's failed runs over time.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_offenders(int $site): string {
+	$window = servcheck_fleet_window();
+	$totals = array_filter(servcheck_fleet_log_totals($site, $window['begin'], $window['end']), function (array $row): bool {
+		return (int) $row['bad'] > 0;
+	});
+
+	if ($totals === []) {
+		return servcheck_dash_empty(__('No failed runs in this timespan.', 'servcheck'));
+	}
+
+	uasort($totals, function (array $a, array $b): int {
+		return (int) $b['bad'] <=> (int) $a['bad'];
+	});
+
+	$totals   = array_slice($totals, 0, 25, true);
+	$tests    = servcheck_fleet_tests($site);
+	$labels   = servcheck_fleet_state_labels();
+	$per_test = [];
+
+	foreach (servcheck_fleet_buckets($site, $window, array_keys($totals)) as $row) {
+		$per_test[(int) $row['test_id']][] = $row;
+	}
+
+	$html = '<table class="servcheckDashTable"><thead><tr>'
+		. servcheck_dash_th(__('Service Check', 'servcheck'))
+		. servcheck_dash_th(__('Protocol', 'servcheck'))
+		. servcheck_dash_th(__('Status', 'servcheck'))
+		. servcheck_dash_th(__('Failed Runs', 'servcheck'), true)
+		. servcheck_dash_th(__('Availability', 'servcheck'), true)
+		. '<th>' . __esc('Failed Runs over Time', 'servcheck') . '</th>'
+		. servcheck_dash_th(__('Last Error', 'servcheck'))
+		. '</tr></thead><tbody>';
+
+	foreach ($totals as $id => $row) {
+		$test = $tests[$id];
+		$pct  = servcheck_fleet_availability((int) $row['ok'], (int) $row['bad']);
+
+		$html .= '<tr>'
+			. '<td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($test['name']) . '</a></td>'
+			. '<td>' . html_escape(servcheck_fleet_family_label(servcheck_fleet_family((string) $test['type']))) . '</td>'
+			. '<td>' . servcheck_dash_pill($labels[$test['state']], servcheck_fleet_state_severity($test['state'])) . '</td>'
+			. servcheck_dash_num_td(number_format_i18n((int) $row['bad'], 0), $row['bad'])
+			. servcheck_dash_num_td(servcheck_dash_pct($pct), $pct)
+			. '<td class="servcheckDashSpark">' . servcheck_dash_sparkline(servcheck_fleet_series($per_test[$id] ?? [], 'bad', 0), __('Failed runs of %s per %s', $test['name'], servcheck_fleet_bucket_label($window), 'servcheck'), 'down') . '</td>'
+			. '<td>' . html_escape((string) $test['last_error']) . '</td>'
+			. '</tr>';
+	}
+
+	return $html . '</tbody></table>';
+}
+
+/**
+ * Checks by Data Collector: the scoped checks and failing checks per poller.
+ *
+ * @param int $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_body_pollers(int $site): string {
+	$names  = array_column((array) db_fetch_assoc('SELECT id, name FROM poller'), 'name', 'id');
+	$counts = [];
+
+	foreach (servcheck_fleet_tests($site) as $test) {
+		$poller = (int) $test['poller_id'];
+		$counts[$poller] ??= ['total' => 0, 'failing' => 0];
+		$counts[$poller]['total']++;
+
+		if (servcheck_fleet_state_severity($test['state']) === 'down') {
+			$counts[$poller]['failing']++;
+		}
+	}
+
+	uasort($counts, function (array $a, array $b): int {
+		return $b['total'] <=> $a['total'];
+	});
+
+	$rows = [];
+
+	foreach ($counts as $poller => $count) {
+		$rows[] = [
+			'label'    => $names[$poller] ?? __('Data Collector %d', $poller, 'servcheck'),
+			'value'    => $count['total'],
+			'display'  => __('%s checks · %s in error', number_format_i18n($count['total'], 0), number_format_i18n($count['failing'], 0), 'servcheck'),
+			'severity' => $count['failing'] > 0 ? 'down' : 'up',
+		];
+	}
+
+	return servcheck_dash_distribution($rows);
+}
+
+/**
+ * The hint of a card: what it measures and over which period.
+ *
+ * @param string $key The card identifier.
+ *
+ * @return string
+ */
+function servcheck_fleet_card_hint(string $key): string {
+	$window    = servcheck_fleet_window();
+	$retention = servcheck_fleet_retention();
+	$now       = time();
+
+	switch ($key) {
+		case 'health':
+			return servcheck_fleet_live_hint(__('Share of tested checks that are OK, and checks per state', 'servcheck'));
+		case 'availability':
+			return servcheck_fleet_window_hint($window, __('Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%', 'servcheck'), $retention, $now);
+		case 'certs':
+			return servcheck_fleet_live_hint(__('Latest certificate expiry of each enabled check that verifies certificates', 'servcheck'));
+		case 'grid':
+			return servcheck_fleet_live_hint(__('One tile per check, worst first; select a tile for its log history', 'servcheck'));
+		case 'protocols':
+			return servcheck_fleet_live_hint(__('Check states per protocol', 'servcheck'));
+		case 'mix':
+			return servcheck_fleet_live_hint(__('Checks per protocol; beyond five protocols the smallest are grouped as Other', 'servcheck'));
+		case 'alerting':
+			return servcheck_fleet_live_hint(__('Enabled checks that notify someone when they fail', 'servcheck'));
+		case 'failures':
+			return servcheck_fleet_window_hint($window, __('Failed runs, compared with the previous timespan', 'servcheck'), $retention, $now);
+		case 'latency':
+			return servcheck_fleet_window_hint($window, __('Spread of each check\'s average response time, per protocol', 'servcheck'), $retention, $now);
+		case 'slowest':
+			return servcheck_fleet_window_hint($window, __('Average response time of the five slowest checks', 'servcheck'), $retention, $now);
+		case 'triggers':
+			return servcheck_fleet_window_hint($window, __('Response time range against each check\'s duration trigger (dashed)', 'servcheck'), $retention, $now);
+		case 'offenders':
+			return servcheck_fleet_window_hint($window, __('Checks with failed runs, most first', 'servcheck'), $retention, $now);
+		case 'pollers':
+			return servcheck_fleet_live_hint(__('Checks and checks in error per data collector', 'servcheck'));
+	}
+
+	return '';
+}
+
+/**
+ * Render the body of a dashboard card.
+ *
+ * @param string $key  The card identifier.
+ * @param int    $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_card_body(string $key, int $site): string {
+	$bodies = [
+		'health'       => 'servcheck_fleet_body_health',
+		'availability' => 'servcheck_fleet_body_availability',
+		'certs'        => 'servcheck_fleet_body_certs',
+		'grid'         => 'servcheck_fleet_body_grid',
+		'protocols'    => 'servcheck_fleet_body_protocols',
+		'mix'          => 'servcheck_fleet_body_mix',
+		'alerting'     => 'servcheck_fleet_body_alerting',
+		'failures'     => 'servcheck_fleet_body_failures',
+		'latency'      => 'servcheck_fleet_body_latency',
+		'slowest'      => 'servcheck_fleet_body_slowest',
+		'triggers'     => 'servcheck_fleet_body_triggers',
+		'offenders'    => 'servcheck_fleet_body_offenders',
+		'pollers'      => 'servcheck_fleet_body_pollers',
+	];
+
+	return isset($bodies[$key]) ? $bodies[$key]($site) : '';
+}
+
+/**
+ * The header severity accent of a card.
+ *
+ * @param string $key  The card identifier.
+ * @param int    $site The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_card_state(string $key, int $site): string {
+	switch ($key) {
+		case 'health':
+		case 'grid':
+		case 'protocols':
+			$counts = servcheck_fleet_state_counts($site);
+
+			return $counts['error'] > 0 ? 'down' : (($counts['failing'] + $counts['warning'] + $counts['duration']) > 0 ? 'warn' : ($counts['ok'] > 0 ? 'up' : ''));
+		case 'availability':
+			$window = servcheck_fleet_window();
+			$totals = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+
+			return servcheck_fleet_availability_severity(servcheck_fleet_availability($totals['ok'], $totals['bad']));
+		case 'certs':
+			$worst = '';
+
+			foreach (servcheck_fleet_cert_expiry($site) as $expires) {
+				$bucket = servcheck_fleet_cert_bucket($expires, time());
+
+				if ($bucket === 'expired' || $bucket === 'd7') {
+					return 'down';
+				}
+
+				$worst = $bucket === 'd30' ? 'warn' : ($worst === '' ? 'up' : $worst);
+			}
+
+			return $worst;
+		case 'alerting':
+			foreach (servcheck_fleet_tests($site) as $test) {
+				if ($test['enabled'] === 'on' && servcheck_fleet_alerting($test) === 'no_recipients') {
+					return 'warn';
+				}
+			}
+
+			return '';
+	}
+
+	return '';
+}
+
+/**
+ * Render a complete dashboard card.
+ *
+ * @param string $key      The card identifier.
+ * @param int    $site     The Site scope.
+ * @param bool   $expanded Whether the card opens expanded.
+ *
+ * @return string '' for an unknown key.
+ */
+function servcheck_fleet_render_card(string $key, int $site, bool $expanded = false): string {
+	$meta = servcheck_fleet_card_meta($site);
+
+	if (!isset($meta[$key])) {
+		return '';
+	}
+
+	return servcheck_dash_card_chrome($key, $meta[$key]['title'], $meta[$key]['span'], $meta[$key]['expandable'], $expanded,
+		servcheck_fleet_card_state($key, $site), servcheck_fleet_card_hint($key), servcheck_fleet_card_body($key, $site));
+}
+
+/**
+ * AJAX: render one dashboard card.
+ *
+ * @return string A JSON document with the card key and HTML.
+ */
+function servcheck_fleet_card_ajax(): string {
+	if (!servcheck_dash_valid_post()) {
+		return servcheck_dash_json(['error' => __('Invalid request. Please try again.', 'servcheck')]);
+	}
+
+	$site = servcheck_fleet_resolve_site();
+	$key  = isset_request_var('card') ? (string) get_nfilter_request_var('card') : '';
+
+	if (!isset(servcheck_fleet_card_meta($site)[$key])) {
+		return servcheck_dash_json(['error' => __('Unknown card.', 'servcheck')]);
+	}
+
+	$expanded = isset_request_var('expanded') && get_nfilter_request_var('expanded') === '1';
+
+	return servcheck_dash_json(['card' => $key, 'html' => servcheck_fleet_render_card($key, $site, $expanded)]);
+}
+
+/**
+ * AJAX: persist the posted dashboard layout for the current user.
+ *
+ * @return string A JSON status document.
+ */
+function servcheck_fleet_layout_save(): string {
+	if (!servcheck_dash_valid_post()) {
+		return servcheck_dash_json(['error' => __('Invalid request. Please try again.', 'servcheck')]);
+	}
+
+	return servcheck_dash_layout_store('servcheck_dash_layout', array_keys(servcheck_fleet_card_meta(servcheck_fleet_resolve_site())));
+}
+
+/**
+ * AJAX: persist the posted auto-refresh interval for the current user.
+ *
+ * @return string A JSON status document.
+ */
+function servcheck_fleet_refresh_save(): string {
+	return servcheck_dash_refresh_save('servcheck_dash_refresh');
+}
+
+/**
+ * Render the dashboard page. Called from servcheck_test.php for
+ * action=dashboard, after the page header and the tab bar.
+ *
+ * @return void
+ */
+function servcheck_fleet_dashboard(): void {
+	global $config;
+
+	$site      = servcheck_fleet_resolve_site();
+	$window    = servcheck_fleet_window();
+	$meta      = servcheck_fleet_card_meta($site);
+	$available = array_keys($meta);
+	$layout    = servcheck_dash_layout_normalize(json_decode((string) read_user_setting('servcheck_dash_layout', '', true), true), $available);
+	$absent    = array_values(array_diff($available, $layout['order']));
+	$refresh   = (int) read_user_setting('servcheck_dash_refresh', 0);
+	$reload    = 'servcheck_test.php?action=dashboard&site=' . $site;
+
+	servcheck_dash_print_css();
+	servcheck_dash_print_scripts();
+	servcheck_dash_print_refresh($refresh, $config['url_path'] . 'plugins/servcheck/' . $reload . '&header=false');
+
+	servcheck_dash_toolbar(['options' => servcheck_fleet_site_options(), 'selected' => $site], $window, $absent, $meta, $refresh);
+
+	print '<div id="servcheck_dashboard" class="ccGrid"'
+		. ' data-scope="' . $site . '"'
+		. ' data-reload="' . html_escape($reload) . '">';
+
+	foreach ($layout['order'] as $key) {
+		print servcheck_fleet_render_card($key, $site, !empty($layout['expanded'][$key]));
+	}
+
+	print '</div>';
+
+	servcheck_dash_print_init($meta, $available);
+}

@@ -1,0 +1,214 @@
+/*
+ +-------------------------------------------------------------------------+
+ | Copyright (C) 2004-2026 The Cacti Group                                 |
+ |                                                                         |
+ | This program is free software; you can redistribute it and/or           |
+ | modify it under the terms of the GNU General Public License             |
+ | as published by the Free Software Foundation; either version 2          |
+ | of the License, or (at your option) any later version.                  |
+ |                                                                         |
+ | This program is distributed in the hope that it will be useful,         |
+ | but WITHOUT ANY WARRANTY; without even the implied warranty of          |
+ | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the           |
+ | GNU General Public License for more details.                            |
+ +-------------------------------------------------------------------------+
+ | Cacti: The Complete RRDtool-based Graphing Solution                     |
+ +-------------------------------------------------------------------------+
+*/
+
+/*
+ * Service Check Dashboard. The card chrome and chart widgets come from the
+ * shared Card API stylesheets (cards.css + card-widgets.css); these rules lay
+ * out the toolbar, hints, tables and the status grid. Colours derive from the
+ * surrounding text colour via color-mix(currentColor ...) so the same rules
+ * read correctly on every Cacti theme, as on the MikroTik and APC UPS
+ * dashboards.
+ */
+
+/* The toolbar is a sibling of the grid, not a child, so bind the shared palette
+   to it as well; otherwise its labels fall back to the light-theme default. */
+.ccToolbar.servcheckDashToolbar,
+#servcheck_dashboard.ccGrid,
+#servcheck_dashboard_dialog {
+	--cc-cols: 8;
+	--cc-card: transparent;
+	--cc-text: currentColor;
+	--cc-border: color-mix(in srgb, currentColor 18%, transparent);
+	--cc-header-bg: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.servcheckDashToolbar {
+	flex-wrap: wrap;
+}
+
+.servcheckDashPicker,
+.servcheckDashTimespan,
+.servcheckDashDate {
+	box-sizing: border-box;
+	padding: 4px 8px;
+	border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+	border-radius: 7px;
+	background: color-mix(in srgb, currentColor 4%, transparent);
+	color: inherit;
+	font-size: 12px;
+}
+
+.servcheckDashRange {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.servcheckDashSaveStatus {
+	flex: 0 1 100%;
+	font-size: 12px;
+}
+
+/* The one-line hint under each card title: what is measured and when. */
+.servcheckDashHint {
+	margin: 0 0 8px;
+	font-size: 11px;
+	color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.servcheckDashNote {
+	margin: 6px 0 0;
+	font-size: 11px;
+	text-align: center;
+	color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+/* Visually hidden text read out by screen readers. */
+.servcheckDashSrOnly {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+}
+
+/* Service Health: the ring beside the state tiles. */
+.servcheckDashSplit {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
+.servcheckDashSplit > .ccTiles {
+	flex: 1 1 auto;
+}
+
+/* The status grid packs one small tile per check. */
+.servcheckDashGrid .ccTiles {
+	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+
+.servcheckDashGrid .ccTileValue {
+	font-size: 12px;
+}
+
+.servcheckDashGrid .ccTileLabel {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+a.servcheckDashTileLink {
+	color: inherit;
+	text-decoration: none;
+}
+
+a.servcheckDashTileLink:hover,
+a.servcheckDashTileLink:focus-visible {
+	outline: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+	outline-offset: 1px;
+}
+
+.servcheckDashFamily + .servcheckDashFamily {
+	margin-top: 10px;
+}
+
+/* Tables inside cards. */
+.servcheckDashTable {
+	width: 100%;
+	margin-top: 8px;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.servcheckDashTable th,
+.servcheckDashTable td {
+	padding: 5px 8px;
+	text-align: left;
+	vertical-align: middle;
+	overflow-wrap: anywhere;
+}
+
+.servcheckDashTable tbody tr + tr > td {
+	border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.servcheckDashTable th.servcheckDashNum,
+.servcheckDashTable td.servcheckDashNum {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.servcheckDashTable td.servcheckDashSpark {
+	width: 120px;
+	min-width: 90px;
+}
+
+/* Sortable column headers: click or press Enter/Space to sort. */
+.servcheckDashTable th.servcheckDashSortable {
+	cursor: pointer;
+	user-select: none;
+}
+
+.servcheckDashTable th.servcheckDashSortable:hover {
+	background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.servcheckDashTable th.servcheckDashSortable::after {
+	content: '\2195';
+	margin-left: 5px;
+	opacity: 0.4;
+	font-size: 10px;
+}
+
+.servcheckDashTable th.servcheckDashSortable[aria-sort="ascending"]::after  { content: '\2191'; opacity: 0.9; }
+.servcheckDashTable th.servcheckDashSortable[aria-sort="descending"]::after { content: '\2193'; opacity: 0.9; }
+
+/* Narrow the grid before cards get cramped; clamp the shared .ccW* spans to the
+   reduced column count so they stack instead of creating implicit columns. */
+@media (max-width: 1200px) {
+	#servcheck_dashboard.ccGrid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	#servcheck_dashboard.ccGrid .ccW4,
+	#servcheck_dashboard.ccGrid .ccW5,
+	#servcheck_dashboard.ccGrid .ccW6,
+	#servcheck_dashboard.ccGrid .ccW7,
+	#servcheck_dashboard.ccGrid .ccW8 {
+		grid-column: 1 / -1;
+	}
+}
+
+@media (max-width: 760px) {
+	#servcheck_dashboard.ccGrid {
+		grid-template-columns: 1fr;
+		gap: 10px;
+	}
+
+	#servcheck_dashboard.ccGrid > .ccCard {
+		grid-column: 1 / -1;
+	}
+
+	.servcheckDashSplit {
+		flex-direction: column;
+	}
+}

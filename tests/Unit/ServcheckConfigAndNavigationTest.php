@@ -73,6 +73,7 @@ it('adds the servcheck breadcrumb entries without disturbing existing ones', fun
 	expect($nav)->toHaveKey('other.php:');
 	expect($nav)->toHaveKey('servcheck_test.php:');
 	expect($nav['servcheck_test.php:']['url'])->toBe('servcheck_test.php');
+	expect($nav['servcheck_test.php:dashboard']['url'])->toBe('servcheck_test.php?action=dashboard');
 });
 
 it('registers the Servcheck settings tab and its options', function () {

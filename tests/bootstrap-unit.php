@@ -387,21 +387,41 @@ if (!function_exists('raise_message')) {
 	}
 }
 
+// The request-variable stubs read $_REQUEST so a test can set a request variable;
+// with nothing set they return '' as before.
 if (!function_exists('get_request_var')) {
 	function get_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
 	}
 }
 
 if (!function_exists('get_nfilter_request_var')) {
 	function get_nfilter_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
 	}
 }
 
 if (!function_exists('get_filter_request_var')) {
 	function get_filter_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
+	}
+}
+
+if (!function_exists('isset_request_var')) {
+	function isset_request_var($name) {
+		return isset($_REQUEST[$name]);
+	}
+}
+
+if (!function_exists('set_user_setting')) {
+	function set_user_setting($name, $value, $user = -1) {
+		$GLOBALS['__test_user_settings'][$name] = $value;
+	}
+}
+
+if (!function_exists('number_format_i18n')) {
+	function number_format_i18n($number, $decimals = 0, $baseu = 1024) {
+		return number_format((float) $number, (int) $decimals);
 	}
 }
 

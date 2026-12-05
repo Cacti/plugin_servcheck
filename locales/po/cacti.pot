@@ -1951,10 +1951,6 @@ msgid "Share of tested checks that are OK, and checks per state"
 msgstr ""
 
 #: includes/dashboard_fleet.php
-msgid "Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%"
-msgstr ""
-
-#: includes/dashboard_fleet.php
 msgid "Latest certificate expiry of each enabled check that verifies certificates"
 msgstr ""
 
@@ -1975,6 +1971,14 @@ msgid "Enabled checks that notify someone when they fail"
 msgstr ""
 
 #: includes/dashboard_fleet.php
+msgid "Checks and checks in error per data collector"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%"
+msgstr ""
+
+#: includes/dashboard_fleet.php
 msgid "Failed runs, compared with the previous timespan"
 msgstr ""
 
@@ -1992,10 +1996,6 @@ msgstr ""
 
 #: includes/dashboard_fleet.php
 msgid "Checks with failed runs, most first"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "Checks and checks in error per data collector"
 msgstr ""
 
 #: includes/dashboard_fleet.php

@@ -136,15 +136,18 @@ function servcheck_fleet_site_map(): array {
 
 	$hosts = [];
 
-	if ($names !== []) {
-		$hosts = db_fetch_assoc_prepared("SELECT hostname, site_id
+	// one bound value per name, in chunks well under MySQL's placeholder limit
+	foreach (array_chunk(array_keys($names), 1000) as $chunk) {
+		$rows = db_fetch_assoc_prepared("SELECT hostname, site_id
 			FROM host
 			WHERE deleted = ''
-			AND hostname IN (" . implode(',', array_fill(0, cacti_sizeof($names), '?')) . ')',
-			array_keys($names));
+			AND hostname IN (" . implode(',', array_fill(0, cacti_sizeof($chunk), '?')) . ')',
+			$chunk);
+
+		$hosts = array_merge($hosts, is_array($rows) ? $rows : []);
 	}
 
-	$map = servcheck_fleet_test_sites($tests, is_array($hosts) ? $hosts : []);
+	$map = servcheck_fleet_test_sites($tests, $hosts);
 
 	return $map;
 }
@@ -231,20 +234,25 @@ function servcheck_fleet_site_options(): array {
 
 /**
  * Resolve the Site the dashboard is scoped to. A requested Site the picker
- * offers wins and is remembered; otherwise the remembered Site is used while
- * the picker still offers it, and All Sites when it does not, so the picker
- * always shows the scope the cards are drawn for.
+ * offers wins; otherwise the remembered Site is used while the picker still
+ * offers it, and All Sites when it does not, so the picker always shows the
+ * scope the cards are drawn for.
+ *
+ * @param bool $remember Whether a requested Site becomes the remembered one.
+ *                       Only the page does this: a card refresh or layout save
+ *                       still in flight after the user picks another Site must
+ *                       not put the old Site back.
  *
  * @return int The site id, 0 for checks without a Site, or -1 for all.
  */
-function servcheck_fleet_resolve_site(): int {
+function servcheck_fleet_resolve_site(bool $remember = true): int {
 	$options = servcheck_fleet_site_options();
 
 	if (isset_request_var('site')) {
 		$candidate = (string) get_nfilter_request_var('site');
 
 		if (preg_match('/^-?[0-9]+$/', $candidate) && array_key_exists((int) $candidate, $options)) {
-			if ((int) read_user_setting('servcheck_dash_site', -1) !== (int) $candidate) {
+			if ($remember && (int) read_user_setting('servcheck_dash_site', -1) !== (int) $candidate) {
 				set_user_setting('servcheck_dash_site', (int) $candidate);
 			}
 
@@ -807,13 +815,20 @@ function servcheck_fleet_buckets(int $site, array $window, array $test_ids = [])
 
 /**
  * The latest recorded certificate expiry of each scoped check that verifies
- * certificates.
+ * certificates, from the runs still in the log. Memoized per Site, as both the
+ * card and its header accent need it.
  *
  * @param int $site The Site scope.
  *
  * @return array<int, int> Expiry time (Unix seconds) keyed by service check id.
  */
 function servcheck_fleet_cert_expiry(int $site): array {
+	static $cache = [];
+
+	if (array_key_exists($site, $cache)) {
+		return $cache[$site];
+	}
+
 	$ids = [];
 
 	foreach (servcheck_fleet_tests($site) as $id => $test) {
@@ -822,28 +837,31 @@ function servcheck_fleet_cert_expiry(int $site): array {
 		}
 	}
 
+	$cache[$site] = [];
+
 	if ($ids === []) {
-		return [];
+		return $cache[$site];
 	}
 
-	$rows = db_fetch_assoc("SELECT l.test_id, UNIX_TIMESTAMP(l.cert_expire) AS expires
+	// bounded by the retention so the scan stays within the rows still logged
+	$rows = db_fetch_assoc_prepared("SELECT l.test_id, UNIX_TIMESTAMP(l.cert_expire) AS expires
 		FROM plugin_servcheck_log AS l
 		INNER JOIN (
 			SELECT test_id, MAX(id) AS id
 			FROM plugin_servcheck_log
 			WHERE test_id IN (" . implode(',', $ids) . ")
+			AND last_check >= ?
 			AND cert_expire > '2000-01-01'
 			GROUP BY test_id
 		) AS latest
-		ON latest.id = l.id");
-
-	$expiry = [];
+		ON latest.id = l.id",
+		[date('Y-m-d H:i:s', time() - servcheck_fleet_retention() * 86400)]);
 
 	foreach ((is_array($rows) ? $rows : []) as $row) {
-		$expiry[(int) $row['test_id']] = (int) $row['expires'];
+		$cache[$site][(int) $row['test_id']] = (int) $row['expires'];
 	}
 
-	return $expiry;
+	return $cache[$site];
 }
 
 /**
@@ -1524,40 +1542,31 @@ function servcheck_fleet_body_pollers(int $site): string {
  * @return string
  */
 function servcheck_fleet_card_hint(string $key): string {
-	$window    = servcheck_fleet_window();
-	$retention = servcheck_fleet_retention();
-	$now       = time();
+	$live = [
+		'health'    => __('Share of tested checks that are OK, and checks per state', 'servcheck'),
+		'certs'     => __('Latest certificate expiry of each enabled check that verifies certificates', 'servcheck'),
+		'grid'      => __('One tile per check, worst first; select a tile for its log history', 'servcheck'),
+		'protocols' => __('Check states per protocol', 'servcheck'),
+		'mix'       => __('Checks per protocol; beyond five protocols the smallest are grouped as Other', 'servcheck'),
+		'alerting'  => __('Enabled checks that notify someone when they fail', 'servcheck'),
+		'pollers'   => __('Checks and checks in error per data collector', 'servcheck'),
+	];
 
-	switch ($key) {
-		case 'health':
-			return servcheck_fleet_live_hint(__('Share of tested checks that are OK, and checks per state', 'servcheck'));
-		case 'availability':
-			return servcheck_fleet_window_hint($window, __('Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%', 'servcheck'), $retention, $now);
-		case 'certs':
-			return servcheck_fleet_live_hint(__('Latest certificate expiry of each enabled check that verifies certificates', 'servcheck'));
-		case 'grid':
-			return servcheck_fleet_live_hint(__('One tile per check, worst first; select a tile for its log history', 'servcheck'));
-		case 'protocols':
-			return servcheck_fleet_live_hint(__('Check states per protocol', 'servcheck'));
-		case 'mix':
-			return servcheck_fleet_live_hint(__('Checks per protocol; beyond five protocols the smallest are grouped as Other', 'servcheck'));
-		case 'alerting':
-			return servcheck_fleet_live_hint(__('Enabled checks that notify someone when they fail', 'servcheck'));
-		case 'failures':
-			return servcheck_fleet_window_hint($window, __('Failed runs, compared with the previous timespan', 'servcheck'), $retention, $now);
-		case 'latency':
-			return servcheck_fleet_window_hint($window, __('Spread of each check\'s average response time, per protocol', 'servcheck'), $retention, $now);
-		case 'slowest':
-			return servcheck_fleet_window_hint($window, __('Average response time of the five slowest checks', 'servcheck'), $retention, $now);
-		case 'triggers':
-			return servcheck_fleet_window_hint($window, __('Response time range against each check\'s duration trigger (dashed)', 'servcheck'), $retention, $now);
-		case 'offenders':
-			return servcheck_fleet_window_hint($window, __('Checks with failed runs, most first', 'servcheck'), $retention, $now);
-		case 'pollers':
-			return servcheck_fleet_live_hint(__('Checks and checks in error per data collector', 'servcheck'));
+	if (isset($live[$key])) {
+		return servcheck_fleet_live_hint($live[$key]);
 	}
 
-	return '';
+	$timespan = [
+		'availability' => __('Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%', 'servcheck'),
+		'failures'     => __('Failed runs, compared with the previous timespan', 'servcheck'),
+		'latency'      => __('Spread of each check\'s average response time, per protocol', 'servcheck'),
+		'slowest'      => __('Average response time of the five slowest checks', 'servcheck'),
+		'triggers'     => __('Response time range against each check\'s duration trigger (dashed)', 'servcheck'),
+		'offenders'    => __('Checks with failed runs, most first', 'servcheck'),
+	];
+
+	// only the timespan cards read Cacti's timespan
+	return isset($timespan[$key]) ? servcheck_fleet_window_hint(servcheck_fleet_window(), $timespan[$key], servcheck_fleet_retention(), time()) : '';
 }
 
 /**
@@ -1672,7 +1681,7 @@ function servcheck_fleet_card_ajax(): string {
 		return servcheck_dash_json(['error' => __('Invalid request. Please try again.', 'servcheck')]);
 	}
 
-	$site = servcheck_fleet_resolve_site();
+	$site = servcheck_fleet_resolve_site(false);
 	$key  = isset_request_var('card') ? (string) get_nfilter_request_var('card') : '';
 
 	if (!isset(servcheck_fleet_card_meta($site)[$key])) {
@@ -1694,7 +1703,7 @@ function servcheck_fleet_layout_save(): string {
 		return servcheck_dash_json(['error' => __('Invalid request. Please try again.', 'servcheck')]);
 	}
 
-	return servcheck_dash_layout_store('servcheck_dash_layout', array_keys(servcheck_fleet_card_meta(servcheck_fleet_resolve_site())));
+	return servcheck_dash_layout_store('servcheck_dash_layout', array_keys(servcheck_fleet_card_meta(servcheck_fleet_resolve_site(false))));
 }
 
 /**

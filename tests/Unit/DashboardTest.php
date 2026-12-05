@@ -41,6 +41,49 @@ beforeEach(function () {
 afterEach(function () {
 	$_REQUEST                         = [];
 	$GLOBALS['__test_user_settings'] = [];
+	unset($GLOBALS['__test_db_fetch_assoc_handler'], $_SERVER['REQUEST_METHOD']);
+});
+
+it('escapes check names, hosts and errors in the rendered cards', function () {
+	$hostile = [
+		'id' => 7, 'name' => '<script>alert(1)</script>', 'type' => 'web_https', 'enabled' => 'on',
+		'notify' => 'on', 'notify_list' => 0, 'notify_accounts' => '', 'notify_extra' => '', 'poller_id' => 1,
+		'hostname' => 'h"><img src=x onerror=alert(2)>', 'checkcert' => '', 'last_check' => '2026-12-05 10:00:00',
+		'last_result' => 'error', 'last_result_search' => 'not tested', 'last_error' => '<img src=x onerror=alert(3)>',
+		'last_duration' => 0.5, 'duration_trigger' => 0, 'duration_count' => 3, 'triggered_duration' => 0,
+		'failures' => 3, 'downtrigger' => 3,
+	];
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($hostile): array {
+		return str_contains($sql, 'FROM plugin_servcheck_test AS t') ? [$hostile] : [];
+	};
+
+	$grid   = servcheck_fleet_render_card('grid', -1);
+	$health = servcheck_fleet_render_card('health', -1);
+
+	expect($grid)->toContain('data-card="grid" data-severity="down"')
+		->and($grid)->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+		->and($grid)->toContain('href="/cacti/plugins/servcheck/servcheck_test.php?action=history&amp;id=7"')
+		->and($grid . $health)->not->toContain('<script>')
+		->and($grid . $health)->not->toContain('<img')
+		->and($health)->toContain('class="ccRing ccRing--down"');
+});
+
+it('rejects a card, layout or refresh request that is not a CSRF-checked POST', function (string $endpoint) {
+	$_SERVER['REQUEST_METHOD'] = 'POST';
+	$_REQUEST                  = ['card' => 'grid', 'layout' => '{"order":["grid"]}', 'refresh' => '60'];
+
+	expect(json_decode($endpoint(), true))->toBe(['error' => 'Invalid request. Please try again.'])
+		->and($GLOBALS['__test_user_settings'])->toBe([]);
+})->with(['servcheck_fleet_card_ajax', 'servcheck_fleet_layout_save', 'servcheck_fleet_refresh_save']);
+
+it('lets only the page remember the requested Site', function () {
+	$_REQUEST['site'] = '-1';
+	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 10;
+
+	// a card refresh or layout save still in flight must not put an old Site back
+	expect(servcheck_fleet_resolve_site(false))->toBe(-1)
+		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe(10);
 });
 
 /*

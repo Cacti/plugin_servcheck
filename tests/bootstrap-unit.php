@@ -116,15 +116,17 @@ if (!function_exists('db_execute_prepared')) {
 	}
 }
 
+// A test may set $GLOBALS['__test_db_fetch_assoc_handler'] to a callable taking
+// ($sql, $params) to hand rows to the code under test; otherwise no rows.
 if (!function_exists('db_fetch_assoc')) {
 	function db_fetch_assoc($sql) {
-		return array();
+		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, array()) : array();
 	}
 }
 
 if (!function_exists('db_fetch_assoc_prepared')) {
 	function db_fetch_assoc_prepared($sql, $params = array()) {
-		return array();
+		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, $params) : array();
 	}
 }
 

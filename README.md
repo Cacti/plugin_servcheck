@@ -90,6 +90,26 @@ authentication and return the response
 Tests are managed under **Management > Service Checker**. The tabs on that page list the tests, CA certificates,
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 
+## Dashboard
+The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of one
+Cacti Site, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device whose
+hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no device
+with a Site are listed under **No Site**.
+
+- Cards marked **now** show the current state: Service Health, the Status Grid (one tile per check, linked to its
+  log history), Results by Protocol, Protocol Mix, Alert Coverage (enabled checks that would notify someone),
+  Certificate Expiry and, with more than one data collector, Checks by Data Collector.
+- The other cards read the check log over the selected **Timespan**, which is Cacti's graph timespan: a preset such
+  as Last Day, or a custom **From**/**To** range. They show Availability against the 99% and 99.9% marks, Failed
+  Runs compared with the previous timespan, Response Time by Protocol, the Slowest Checks, the checks Closest to
+  their Duration Trigger, and the Top Offenders. The log only reaches back as far as **How long to keep logs**
+  allows, and never more than 30 days, because the poller removes older log entries; the cards say so when the
+  timespan goes further, and compare with the previous timespan only while the log still holds it.
+
+Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Site and the
+auto-refresh interval are remembered per user. On Cacti releases that do not ship the Card API files, the plugin
+loads its bundled copies (`js/cards.js`, `css/cards.css` and `css/card-widgets.css`).
+
 ## Graph template
 You can create graph for each test. How to and template is in templates directory. 
 

@@ -5,6 +5,7 @@ installation guidance and source-checked behavior.
 
 --- develop ---
 
+* feature: Add a Service Check Dashboard tab built on the shared Cacti Card API, with a Site filter, Cacti's graph timespan (a preset or a custom From/To range) and a per-user auto-refresh interval. Live cards show service health, a status grid linked to each check's log history, results and mix by protocol, alert coverage, certificate expiry and checks per data collector; timespan cards show availability, failed runs against the previous timespan, response time by protocol, the slowest checks, the checks closest to their duration trigger and the top offenders. Every card says what it measures and over which period. The Card API files (`js/cards.js`, `css/cards.css`, `css/card-widgets.css`) are bundled and loaded only when Cacti core does not ship them
 * dev: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
 * compat: Replace constructs deprecated in PHP 8.5 (the no-op `curl_close()` calls in the service check tests); the replacements also run on PHP 8.2
 * compat: Detect whether Cacti provides phpseclib 3 or 4 and call the matching SSH, SFTP and key loader API, preferring phpseclib 3 when both are installed

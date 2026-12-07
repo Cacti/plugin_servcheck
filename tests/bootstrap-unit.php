@@ -116,15 +116,17 @@ if (!function_exists('db_execute_prepared')) {
 	}
 }
 
+// A test may set $GLOBALS['__test_db_fetch_assoc_handler'] to a callable taking
+// ($sql, $params) to hand rows to the code under test; otherwise no rows.
 if (!function_exists('db_fetch_assoc')) {
 	function db_fetch_assoc($sql) {
-		return array();
+		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, array()) : array();
 	}
 }
 
 if (!function_exists('db_fetch_assoc_prepared')) {
 	function db_fetch_assoc_prepared($sql, $params = array()) {
-		return array();
+		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, $params) : array();
 	}
 }
 
@@ -334,8 +336,9 @@ if (!function_exists('__')) {
 	}
 }
 
+// Variadic like Cacti's own __esc(): sprintf arguments, then the text domain.
 if (!function_exists('__esc')) {
-	function __esc($text, $domain = '') {
+	function __esc($text, ...$args) {
 		return htmlspecialchars($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 	}
 }
@@ -387,21 +390,41 @@ if (!function_exists('raise_message')) {
 	}
 }
 
+// The request-variable stubs read $_REQUEST so a test can set a request variable;
+// with nothing set they return '' as before.
 if (!function_exists('get_request_var')) {
 	function get_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
 	}
 }
 
 if (!function_exists('get_nfilter_request_var')) {
 	function get_nfilter_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
 	}
 }
 
 if (!function_exists('get_filter_request_var')) {
 	function get_filter_request_var($name) {
-		return '';
+		return $_REQUEST[$name] ?? '';
+	}
+}
+
+if (!function_exists('isset_request_var')) {
+	function isset_request_var($name) {
+		return isset($_REQUEST[$name]);
+	}
+}
+
+if (!function_exists('set_user_setting')) {
+	function set_user_setting($name, $value, $user = -1) {
+		$GLOBALS['__test_user_settings'][$name] = $value;
+	}
+}
+
+if (!function_exists('number_format_i18n')) {
+	function number_format_i18n($number, $decimals = 0, $baseu = 1024) {
+		return number_format((float) $number, (int) $decimals);
 	}
 }
 

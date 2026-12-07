@@ -264,8 +264,9 @@ function plugin_servcheck_config_arrays(): void {
 }
 
 /**
- * Adds this plugin's page breadcrumb/navigation entries (service check,
- * REST API, credential, web proxy, and CA list/edit/save views).
+ * Adds this plugin's page breadcrumb/navigation entries (Service Check
+ * Dashboard, service check, REST API, credential, web proxy, and CA
+ * list/edit/save views).
  * Invoked by the Cacti plugin framework via the 'draw_navigation_text'
  * hook.
  *
@@ -274,6 +275,13 @@ function plugin_servcheck_config_arrays(): void {
  * @return array The $nav array with this plugin's entries added.
  */
 function plugin_servcheck_draw_navigation_text($nav): array {
+	$nav['servcheck_test.php:dashboard'] = [
+		'title'   => __('Service Check Dashboard', 'servcheck'),
+		'mapping' => 'index.php:',
+		'url'     => 'servcheck_test.php?action=dashboard',
+		'level'   => '1'
+	];
+
 	$nav['servcheck_test.php:'] = [
 		'title'   => __('Service Checks', 'servcheck'),
 		'mapping' => 'index.php:',

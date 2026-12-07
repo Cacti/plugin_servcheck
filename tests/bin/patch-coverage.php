@@ -174,6 +174,14 @@ $unmeasured_allowlist = [
 	'includes/test_restapi.php', // REST API service-check runner; needs a live HTTP API, not exercisable in the isolated unit process
 	'includes/test_snmp.php',    // SNMP service-check runner; needs a live SNMP agent, not exercisable in the isolated unit process
 	'includes/test_ssh.php',     // SSH/SFTP service-check runner; needs a live SSH server, not exercisable in the isolated unit process
+	// Service Check Dashboard card modules, loaded only by servcheck_test.php's
+	// dashboard actions. Their card queries need a live Cacti database (the unit
+	// stubs return no rows), so they are rendered end to end against a live
+	// Cacti; their pure helpers (state classification, timespan hints, chart
+	// fallbacks, layout persistence) are asserted by tests/Unit/DashboardTest.php.
+	'includes/dashboard_common.php',
+	'includes/dashboard_fleet.php',
+	'js/index.php',              // directory-listing guard (a single header() redirect), like the other index.php files
 ];
 $unmeasured            = array_values(array_diff(array_keys($changed), array_keys($measured)));
 $unexpected_unmeasured = array_values(array_diff($unmeasured, $unmeasured_allowlist));

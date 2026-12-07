@@ -18,6 +18,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#: includes/arrays.php
+msgid "Dashboard"
+msgstr ""
+
 #: includes/arrays.php servcheck_test.php
 msgid "Tests"
 msgstr ""
@@ -38,27 +42,27 @@ msgstr ""
 msgid "Curl return codes"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "Error"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "Long duration"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "Warning"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "Failing"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "Ok"
 msgstr ""
 
-#: includes/arrays.php setup.php
+#: includes/arrays.php includes/dashboard_fleet.php setup.php
 msgid "Disabled"
 msgstr ""
 
@@ -246,7 +250,7 @@ msgstr ""
 msgid "Maint string found"
 msgstr ""
 
-#: includes/arrays.php servcheck_test.php
+#: includes/arrays.php includes/dashboard_fleet.php servcheck_test.php
 msgid "Not tested yet"
 msgstr ""
 
@@ -254,7 +258,7 @@ msgstr ""
 msgid "Search not performed"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_fleet.php
 msgid "OK"
 msgstr ""
 
@@ -322,8 +326,7 @@ msgstr ""
 msgid "Unable to Connect"
 msgstr ""
 
-#: includes/arrays.php includes/functions.php servcheck_ca.php
-#: servcheck_proxy.php
+#: includes/arrays.php includes/functions.php
 msgid "Continue"
 msgstr ""
 
@@ -493,7 +496,7 @@ msgstr ""
 msgid "%d Poller runs"
 msgstr ""
 
-#: includes/arrays.php
+#: includes/arrays.php includes/dashboard_common.php
 #, php-format
 msgid "%d Seconds"
 msgstr ""
@@ -1535,6 +1538,470 @@ msgstr ""
 msgid "An internal call to poll() or select() returned error that is not recoverable."
 msgstr ""
 
+#: includes/dashboard_common.php includes/functions.php
+msgid "No data"
+msgstr ""
+
+#: includes/dashboard_common.php
+#, php-format
+msgid "%s ms"
+msgstr ""
+
+#: includes/dashboard_common.php
+#, php-format
+msgid "%s s"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Show more"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Show less"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Open in a dialog"
+msgstr ""
+
+#: includes/dashboard_common.php servcheck_test.php
+msgid "Refresh"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Remove from page"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Drag to reorder card"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Better"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Worse"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Duration trigger"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "This dashboard has too many cards to save its layout."
+msgstr ""
+
+#: includes/dashboard_common.php includes/dashboard_fleet.php
+msgid "Invalid request. Please try again."
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Invalid refresh interval."
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "No Refresh"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "1 Minute"
+msgstr ""
+
+#: includes/dashboard_common.php
+#, php-format
+msgid "%d Minutes"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Site"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Timespan"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Custom"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "From"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "To"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Apply"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Add card"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Add a card…"
+msgstr ""
+
+#: includes/dashboard_common.php
+msgid "Refresh all cards"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "All Sites"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No Site"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "HTTP"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Mail"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "DNS"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "LDAP"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "FTP/TFTP/SCP"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "SMB"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "MQTT"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "REST API"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "SNMP"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "SSH/SFTP"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Other"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s to %s"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "logs are kept for %d days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "now"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Service Health"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Availability"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Certificate Expiry"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Status Grid"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Results by Protocol"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Protocol Mix"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Alert Coverage"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Failed Runs"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Response Time by Protocol"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Slowest Checks"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Closest to Duration Trigger"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Top Offenders"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Checks by Data Collector"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No service checks in this scope."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s of %s OK"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No runs were logged in this timespan."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s runs"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Failed runs"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No enabled check has recorded a certificate."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Expired"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 7 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 30 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 90 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "90 days or more"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Days Left"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Service Check"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Showing the %d worst of %d checks. Use the Tests tab for the rest."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Disabled or not tested"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "checks"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No enabled service checks in this scope."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s of enabled checks notify someone when they fail"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Notifies"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No recipients"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Notifications off"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Notifications are disabled for all service checks in the Servcheck settings."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Failed runs per %s"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Each column is %s; oldest on the left."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s d"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s h"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s min"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "median %s · %d checks"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Average response time of the slowest checks per %s"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Average"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Maximum"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No check with a duration trigger ran in this timespan."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "avg %s · max %s · trigger %s"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "No failed runs in this timespan."
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Protocol"
+msgstr ""
+
+#: includes/dashboard_fleet.php servcheck_test.php
+msgid "Status"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Failed Runs over Time"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Last Error"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Failed runs of %s per %s"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "Data Collector %d"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+#, php-format
+msgid "%s checks · %s in error"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Share of tested checks that are OK, and checks per state"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Latest certificate expiry of each enabled check that verifies certificates"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "One tile per check, worst first; select a tile for its log history"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Check states per protocol"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Checks per protocol; beyond five protocols the smallest are grouped as Other"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Enabled checks that notify someone when they fail"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Checks and checks in error per data collector"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Successful runs out of all runs; the gauge spans 90-100% with marks at 99% and 99.9%"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Failed runs, compared with the previous timespan"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Spread of each check's average response time, per protocol"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Average response time of the five slowest checks"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Response time range against each check's duration trigger (dashed)"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Checks with failed runs, most first"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Unknown card."
+msgstr ""
+
 #: includes/functions.php
 msgid "Log History"
 msgstr ""
@@ -1544,31 +2011,93 @@ msgid "Graphs"
 msgstr ""
 
 #: includes/functions.php
-msgid "No data"
-msgstr ""
-
-#: includes/functions.php servcheck_ca.php servcheck_proxy.php
 msgid "Cancel"
 msgstr ""
 
-#: servcheck_ca.php servcheck_credential.php servcheck_proxy.php
-#: servcheck_test.php
-msgid "Delete"
-msgstr ""
-
-#: servcheck_ca.php servcheck_credential.php servcheck_proxy.php
-#: servcheck_test.php
+#: includes/functions.php
 msgid "Click 'Continue' to delete the following item."
 msgid_plural "Click 'Continue' to delete the following items."
 msgstr[0] ""
 msgstr[1] ""
 
-#: servcheck_ca.php servcheck_credential.php servcheck_proxy.php
-#: servcheck_test.php
+#: includes/functions.php
 msgid "Delete item"
 msgid_plural "Delete items"
 msgstr[0] ""
 msgstr[1] ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to Duplicate the following Credential."
+msgid_plural "Click 'Continue' to Duplicate the following Credentials."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Duplicate Credential"
+msgid_plural "Duplicate Credentials"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to disable the following item."
+msgid_plural "Click 'Continue' to disable the following items."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Disable item"
+msgid_plural "Disable items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to enable the following item."
+msgid_plural "Click 'Continue' to enable the following items."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Enable item"
+msgid_plural "Enable items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to duplicate the following item."
+msgid_plural "Click 'Continue' to duplicate the following items."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php
+msgid "Duplicate item"
+msgid_plural "Duplicate items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php servcheck_test.php
+msgid "Clear statistics"
+msgstr ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to clear statistics of the following item."
+msgid_plural "Click 'Continue' to clear statistics of the following items."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/functions.php servcheck_test.php
+msgid "Clear log"
+msgstr ""
+
+#: includes/functions.php
+msgid "Click 'Continue' to clear log of the following item."
+msgid_plural "Click 'Continue' to clear log of the following items."
+msgstr[0] ""
+msgstr[1] ""
+
+#: servcheck_ca.php servcheck_credential.php servcheck_proxy.php
+#: servcheck_test.php
+msgid "Delete"
+msgstr ""
 
 #: servcheck_ca.php
 #, php-format
@@ -1630,18 +2159,6 @@ msgid "Duplicate"
 msgstr ""
 
 #: servcheck_credential.php
-msgid "Click 'Continue' to Duplicate the following Credential."
-msgid_plural "Click 'Continue' to Duplicate the following Credentials."
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_credential.php
-msgid "Duplicate Credential"
-msgid_plural "Duplicate Credentials"
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_credential.php
 #, php-format
 msgid "Credential [edit: %s]"
 msgstr ""
@@ -1698,62 +2215,6 @@ msgstr ""
 #: servcheck_test.php
 msgid "Enable"
 msgstr ""
-
-#: servcheck_test.php
-msgid "Clear statistics"
-msgstr ""
-
-#: servcheck_test.php
-msgid "Clear log"
-msgstr ""
-
-#: servcheck_test.php
-msgid "Click 'Continue' to disable the following item."
-msgid_plural "Click 'Continue' to disable the following items."
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Disable item"
-msgid_plural "Disable items"
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Click 'Continue' to enable the following item."
-msgid_plural "Click 'Continue' to enable the following items."
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Enable item"
-msgid_plural "Enable items"
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Click 'Continue' to duplicate the following item."
-msgid_plural "Click 'Continue' to duplicate the following items."
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Duplicate item"
-msgid_plural "Duplicate items"
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Click 'Continue' to clear statistics of the following item."
-msgid_plural "Click 'Continue' to clear statistics of the following items."
-msgstr[0] ""
-msgstr[1] ""
-
-#: servcheck_test.php
-msgid "Click 'Continue' to clear log of the following item."
-msgid_plural "Click 'Continue' to clear log of the following items."
-msgstr[0] ""
-msgstr[1] ""
 
 #: servcheck_test.php
 #, php-format
@@ -1843,10 +2304,6 @@ msgid "Actions"
 msgstr ""
 
 #: servcheck_test.php
-msgid "Status"
-msgstr ""
-
-#: servcheck_test.php
 msgid "Last Check (attempt)"
 msgstr ""
 
@@ -1915,10 +2372,6 @@ msgid "Any"
 msgstr ""
 
 #: servcheck_test.php
-msgid "Refresh"
-msgstr ""
-
-#: servcheck_test.php
 msgid "Checks"
 msgstr ""
 
@@ -1948,6 +2401,10 @@ msgstr ""
 
 #: setup.php
 msgid "Service Checker"
+msgstr ""
+
+#: setup.php
+msgid "Service Check Dashboard"
 msgstr ""
 
 #: setup.php

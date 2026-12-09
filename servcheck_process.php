@@ -459,11 +459,11 @@ function servcheck_run_test(array $test, bool $force): void {
 
 			$dt->setTimezone(new DateTimeZone($local_tz));
 			$exp                 = $dt->getTimestamp();
-			$test['days_left']   = round(($exp - time()) / 86400);
+			$test['days_left']   = floor(($exp - time()) / 86400);
 			$test['expiry_date'] = date(date_time_format(), $exp);
 		} elseif (isset($results['cert_valid_to'])) {
 			// only for log
-			$test['days_left']   = round(($results['cert_valid_to'] - time()) / 86400);
+			$test['days_left']   = floor(($results['cert_valid_to'] - time()) / 86400);
 			$test['expiry_date'] = date(date_time_format(), $results['cert_valid_to']);
 		}
 	}
@@ -537,11 +537,11 @@ function servcheck_run_test(array $test, bool $force): void {
 	// check certificate expiry
 	if ($test['certexpirenotify'] && $cert_expiry_days > 0 && $test['days_left'] <= $cert_expiry_days && $results['result'] == 'ok') {
 		// notify once per $cert_expiry_interval_days
-		if ($test['days_left'] > 0) {
+		if ($test['days_left'] > 5) {
 			$cert_expiry_interval_days = (int) read_config_option('servcheck_certificate_expiry_email_interval');
 			$new_notify = ($test['days_left'] % $cert_expiry_interval_days) + 1;
 		}
-		// notify once per day
+		// notify once per day when the expiry date is far away 5 days from or less from today
 		else {
 			$cert_expiry_interval_days = 1;
 			$new_notify = 1;
@@ -561,7 +561,7 @@ function servcheck_run_test(array $test, bool $force): void {
 	if ($test['certexpirenotify'] && $results['result'] == 'ok') {
 		if (isset($last_log['cert_expire']) &&
 			$last_log['cert_expire'] != '0000-00-00 00:00:00') {
-			$days_before = round((strtotime($last_log['cert_expire']) - strtotime($last_log['last_check'])) / 86400,1);
+			$days_before = floor((strtotime($last_log['cert_expire']) - strtotime($last_log['last_check'])) / 86400);
 
 			if ($test['days_left'] > 0 && $test['days_left'] > $days_before) {
 				if (!servcheck_summer_time_changed()) {

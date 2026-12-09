@@ -507,7 +507,7 @@ $servcheck_test_fields = [
 	'checkcert' => [
 		'method'        => 'checkbox',
 		'friendly_name' => __('Check Certificate', 'servcheck'),
-		'description'   => __('If using SSL, check this box if you want to validate the certificate. Default on, turn off if you the site uses a self-signed certificate.', 'servcheck'),
+		'description'   => __('If using SSL, check this box if you want to validate the certificate. Default on, turn off if the site uses a self-signed certificate.', 'servcheck'),
 		'value'         => '|arg1:checkcert|',
 		'default'       => '',
 	],

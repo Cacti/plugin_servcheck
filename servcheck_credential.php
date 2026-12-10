@@ -772,23 +772,27 @@ function data_list(): void {
 
 	servcheck_filter();
 
-	$sql_where = '';
+	$sql_where  = '';
+	$sql_params = [];
 
 	if (get_request_var('filter') != '') {
-		$sql_where .= ($sql_where == '' ? 'WHERE ' : ' AND ') . ' name LIKE ' . db_qstr('%' . get_request_var('filter') . '%');
+		$sql_where   .= ($sql_where == '' ? 'WHERE ' : ' AND ') . 'name LIKE ?';
+		$sql_params[] = '%' . get_request_var('filter') . '%';
 	}
 
 	$sql_order = get_order_string();
 	$sql_limit = ' LIMIT ' . ($rows * (get_request_var('page') - 1)) . ',' . $rows;
 
-	$total_rows = db_fetch_cell("SELECT COUNT(id)
+	$total_rows = db_fetch_cell_prepared("SELECT COUNT(id)
 		FROM plugin_servcheck_credential
-		$sql_where");
+		$sql_where",
+		$sql_params);
 
-	$result = db_fetch_assoc("SELECT * FROM plugin_servcheck_credential
+	$result = db_fetch_assoc_prepared("SELECT * FROM plugin_servcheck_credential
 		$sql_where
 		$sql_order
-		$sql_limit");
+		$sql_limit",
+		$sql_params);
 
 	$display_text = [
 		'name' => [

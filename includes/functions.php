@@ -359,6 +359,34 @@ function servcheck_summer_time_changed(): bool {
 	}
 }
 
+/**
+ * The log retention, in days, from the 'servcheck_data_retention' setting.
+ * A value that is not one of the setting's options, including the unsaved
+ * default older releases used, falls back to the 90-day default.
+ *
+ * @return int Days to keep logs, or 0 to keep them indefinitely.
+ */
+function servcheck_log_retention(): int {
+	$retention = read_config_option('servcheck_data_retention');
+
+	if (!in_array((string) $retention, ['0', '1', '7', '90', '180', '365'], true)) {
+		return 90;
+	}
+
+	return (int) $retention;
+}
+
+/**
+ * Whether the current request is a POST carrying a valid CSRF token. Uses
+ * csrf_check(), which Cacti 1.2.x (csrf-magic) and later releases (the CSRF
+ * guard) both provide.
+ *
+ * @return bool True for a validated POST, false otherwise.
+ */
+function servcheck_valid_post(): bool {
+	return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && function_exists('csrf_check') && csrf_check(false);
+}
+
 
 // mask password, for debug messages
 function mask_string($string, $all = false) {

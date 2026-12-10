@@ -5,6 +5,9 @@ installation guidance and source-checked behavior.
 
 --- develop ---
 
+* security: Bind the CA, proxy and credential list filter as prepared-statement parameters, and group the proxy filter's name and hostname match
+* issue#160: Send the Tests list enable/disable and Log History purge actions as a CSRF-checked POST through `csrf_check()`, which every supported Cacti release provides, instead of the develop-only `csrf_guard()` that failed with a fatal error on Cacti 1.2.x
+* issue#161: Keep logs for the How long to keep logs period, or indefinitely with Never, instead of deleting every log entry older than 30 days on each poll; default the setting to 90 days and treat an unlisted stored value as 90 days
 * feature: Add a Service Check Dashboard tab built on the shared Cacti Card API, with a Site filter, Cacti's graph timespan (a preset or a custom From/To range) and a per-user auto-refresh interval. Live cards show service health, a status grid linked to each check's log history, results and mix by protocol, alert coverage, certificate expiry and checks per data collector; timespan cards show availability, failed runs against the previous timespan, response time by protocol, the slowest checks, the checks closest to their duration trigger and the top offenders. Every card says what it measures and over which period. The Card API files (`js/cards.js`, `css/cards.css`, `css/card-widgets.css`) are bundled and loaded only when Cacti core does not ship them
 * dev: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
 * compat: Replace constructs deprecated in PHP 8.5 (the no-op `curl_close()` calls in the service check tests); the replacements also run on PHP 8.2

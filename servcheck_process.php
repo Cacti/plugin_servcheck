@@ -729,7 +729,7 @@ function servcheck_run_test(array $test, bool $force): void {
 		]
 	);
 
-	$retention = read_config_option('servcheck_data_retention');
+	$retention = servcheck_log_retention();
 
 	if ($retention > 0) {
 		servcheck_debug('Deletion of logs from this test older than ' . $retention . ' days');

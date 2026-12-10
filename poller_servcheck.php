@@ -271,12 +271,14 @@ cacti_log("SERVCHECK STATS: $stats", false, 'SYSTEM');
 if ($poller_id == 1) {
 	set_config_option('stats_servcheck', $stats);
 
-	// Remove old logs
-	$t = time() - (86400 * 30);
+	// Remove logs older than the retention, including those of deleted or disabled tests
+	$retention = servcheck_log_retention();
 
-	db_execute_prepared('DELETE FROM plugin_servcheck_log
-		WHERE last_check < FROM_UNIXTIME(?)',
-		[$t]);
+	if ($retention > 0) {
+		db_execute_prepared('DELETE FROM plugin_servcheck_log
+			WHERE last_check < FROM_UNIXTIME(?)',
+			[time() - (86400 * $retention)]);
+	}
 }
 
 set_config_option('stats_servcheck_' . $poller_id, $stats);

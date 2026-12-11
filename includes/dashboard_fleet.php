@@ -1198,6 +1198,13 @@ function servcheck_fleet_body_certs(array $sites, ?int $limit = null): string {
 		$tiles[] = ['value' => number_format_i18n($counts[$bucket], 0), 'label' => $label[0], 'severity' => $counts[$bucket] > 0 ? $label[1] : 'none'];
 	}
 
+	if ($limit !== null && $soonest !== []) {
+		// keep the table header, one certificate and the "+N more" row; the
+		// summary gives up its least urgent buckets (listed last) to make room
+		$table = 2 + (cacti_sizeof($soonest) > 1 ? 1 : 0);
+		$tiles = array_slice($tiles, 0, max(0, $limit - $table) * 2);
+	}
+
 	$html = servcheck_dash_tiles($tiles);
 
 	if ($soonest !== []) {

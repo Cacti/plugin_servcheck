@@ -158,8 +158,14 @@ function servcheck_intropage_sync(bool $force = false): void {
 	$panels     = servcheck_intropage_panels();
 	$hash       = servcheck_intropage_hash($panels);
 	$registered = intropage_get_panel_registrations('servcheck');
+	$defined    = array_column($panels, 'panel_id');
+	$present    = array_column($registered, 'panel_id');
 
-	if (!$force && read_config_option('servcheck_intropage_sync', true) === $hash && cacti_sizeof($registered) === cacti_sizeof($panels)) {
+	sort($defined);
+	sort($present);
+
+	// the same ids, not just as many: a missing panel and a stale one balance out
+	if (!$force && read_config_option('servcheck_intropage_sync', true) === $hash && $present === $defined) {
 		return;
 	}
 
@@ -174,8 +180,6 @@ function servcheck_intropage_sync(bool $force = false): void {
 			cacti_log('WARNING: Unable to register the Intropage panel ' . $panel['panel_id'] . ': ' . implode(' ', (array) $result), false, 'SERVCHECK');
 		}
 	}
-
-	$defined = array_column($panels, 'panel_id');
 
 	foreach ($registered as $row) {
 		if (!in_array($row['panel_id'], $defined, true)) {

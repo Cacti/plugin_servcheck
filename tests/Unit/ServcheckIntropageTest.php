@@ -267,6 +267,25 @@ describe('Intropage sync', function () {
 			->and($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe($hash);
 	});
 
+	it('re-registers when a missing panel and a stale one leave the count unchanged', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels   = servcheck_intropage_panels();
+		$existing = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id']];
+		}, $panels);
+
+		$existing[0] = ['panel_id' => 'servcheck_fleet_retired'];
+
+		$GLOBALS['__test_config_options']['servcheck_intropage_sync'] = servcheck_intropage_hash($panels);
+		$GLOBALS['__test_intropage']['existing'] = $existing;
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_intropage']['registered'])->toBe(array_column($panels, 'panel_id'))
+			->and($GLOBALS['__test_intropage']['unregistered'])->toBe(['servcheck_fleet_retired']);
+	});
+
 	it('re-registers after a version change', function () {
 		servcheck_intropage_test_stub_api();
 
@@ -427,6 +446,36 @@ describe('Intropage panel rendering', function () {
 			->and($data)->toContain('more</a></p>')
 			->and(substr_count($card, '<tr>'))->toBe(13)
 			->and($card)->not->toContain('more</a>');
+	});
+
+	it('gives up summary tiles so expiring certificates fit a normal panel', function () {
+		$now    = time();
+		$checks = [];
+		$expiry = [];
+
+		foreach ([-1, 3, 20, 25, 60, 200] as $i => $days) {
+			$check              = servcheck_intropage_test_check($i + 1, 'cert-' . ($i + 1));
+			$check['checkcert'] = 'on';
+			$checks[]           = $check;
+			$expiry[]           = ['test_id' => $i + 1, 'expires' => $now + $days * 86400];
+		}
+
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($checks, $expiry): array {
+			if (str_contains($sql, 'FROM plugin_servcheck_test AS t')) {
+				return $checks;
+			}
+
+			return str_contains($sql, 'AS expires') ? $expiry : [];
+		};
+
+		$data = servcheck_intropage_render('certs', [631], 5)['data'];
+
+		// two tile rows (the most urgent buckets), the header, one certificate and "+N more"
+		expect(substr_count($data, 'ccTile '))->toBe(4)
+			->and($data)->not->toContain('90 days or more')
+			->and(substr_count($data, '<tr>'))->toBe(2)
+			->and($data)->toContain('cert-1<')
+			->and($data)->toContain('more</a></p>');
 	});
 
 	it('gives a taller panel more rows', function () {

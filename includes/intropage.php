@@ -38,18 +38,16 @@ include_once(__DIR__ . '/dashboard_fleet.php');
 const SERVCHECK_INTROPAGE_MAX_HTML = 60000;
 
 /**
- * The Intropage panel width for a dashboard card span (out of 8).
+ * The Intropage panel width of a dashboard card. Intropage lays panels out on
+ * three columns: quarter-panel takes one, as every core panel does, and any
+ * other width takes two. Only the Status Grid, a wide tile table, takes two.
  *
- * @param int $span The card's column span.
+ * @param string $key The card identifier.
  *
  * @return string
  */
-function servcheck_intropage_width(int $span): string {
-	if ($span <= 2) {
-		return 'quarter-panel';
-	}
-
-	return $span >= 6 ? 'full-panel' : 'half-panel';
+function servcheck_intropage_width(string $key): string {
+	return $key === 'grid' ? 'half-panel' : 'quarter-panel';
 }
 
 /**
@@ -87,7 +85,7 @@ function servcheck_intropage_panels(): array {
 			'class'        => 'servcheck',
 			// PANEL_SYSTEM: the service checks are not scoped per user
 			'level'        => 0,
-			'width'        => servcheck_intropage_width($card['span']),
+			'width'        => servcheck_intropage_width($key),
 			'height'       => $card['expandable'] ? 'double' : 'normal',
 			'refresh'      => 300,
 			'trefresh'     => 0,

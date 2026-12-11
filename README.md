@@ -121,6 +121,8 @@ is uninstalled; nothing happens while Intropage is absent.
 
 - The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
   panel permissions decide who sees them.
+- Every panel takes one of Intropage's three columns (`quarter-panel`), except the Status Grid, which takes two
+  (`half-panel`).
 - A panel shows the card's body without the card toolbar, and its alarm follows the card's header state (error red,
   warning yellow, OK green, otherwise grey). The log-based cards cover the last day. Intropage loads only the shared
   Card API stylesheet, so a panel that uses the plugin's own classes starts with one link to `css/dashboard.css`

@@ -174,13 +174,12 @@ describe('Intropage panel definitions', function () {
 			->and($ids)->toContain('servcheck_fleet_pollers');
 	});
 
-	it('maps card spans to panel widths and tall cards to double height', function () {
+	it('gives every panel one Intropage column except the two-column Status Grid', function () {
 		$panels = array_column(servcheck_intropage_panels(), null, 'panel_id');
+		$widths = array_count_values(array_column($panels, 'width'));
 
-		expect(servcheck_intropage_width(2))->toBe('quarter-panel')
-			->and(servcheck_intropage_width(4))->toBe('half-panel')
-			->and(servcheck_intropage_width(8))->toBe('full-panel')
-			->and($panels['servcheck_fleet_grid']['width'])->toBe('full-panel')
+		expect($panels['servcheck_fleet_grid']['width'])->toBe('half-panel')
+			->and($widths)->toBe(['quarter-panel' => cacti_sizeof($panels) - 1, 'half-panel' => 1])
 			->and($panels['servcheck_fleet_grid']['height'])->toBe('double')
 			->and($panels['servcheck_fleet_health']['height'])->toBe('normal');
 	});

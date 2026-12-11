@@ -185,10 +185,29 @@ it('records the host key on first use and refuses a different one before login',
 
 	try {
 		expect(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeFalse()
-			->and($results['error'])->toBe('Cannot record the SSH host key');
+			->and($results['error'])->toBe('Cannot record the SSH host key on the main data collector');
 	} finally {
 		unset($GLOBALS['__test_db_execute_prepared_handler']);
 	}
+
+	// a remote data collector records the pin in the main database, or refuses without it
+	$GLOBALS['config']['poller_id'] = 2;
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = $fingerprint;
+
+	try {
+		$GLOBALS['remote_db_cnn_id'] = null;
+		$offline = servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results);
+
+		$GLOBALS['__test_db_calls']  = [];
+		$GLOBALS['remote_db_cnn_id'] = 'main';
+		$online = servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results);
+	} finally {
+		unset($GLOBALS['config']['poller_id'], $GLOBALS['remote_db_cnn_id']);
+	}
+
+	expect($offline)->toBeFalse()
+		->and($online)->toBeTrue()
+		->and(array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared')))->toHaveCount(1);
 
 	$silent = new class () {
 		public function getServerPublicHostKey(): bool { return false; }

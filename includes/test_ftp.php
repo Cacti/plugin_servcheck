@@ -152,7 +152,17 @@ function ftp_try(array $test): array {
 
 	servcheck_debug('cURL options: ' . clean_up_lines(var_export($options, true)));
 
-	curl_setopt_array($process,$options);
+	// a rejected option (e.g. host key pinning unsupported by the SSH backend) must not reach curl_exec()
+	if (!curl_setopt_array($process, $options)) {
+		if (isset($ca_file) && file_exists($ca_file)) {
+			unlink($ca_file);
+		}
+
+		$results['result'] = 'error';
+		$results['error']  = 'Cannot apply the cURL options: ' . curl_error($process);
+
+		return $results;
+	}
 
 	servcheck_debug('Executing curl request');
 

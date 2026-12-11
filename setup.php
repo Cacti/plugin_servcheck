@@ -57,9 +57,13 @@ function plugin_servcheck_install(): void {
 
 	api_plugin_register_realm('servcheck', 'servcheck_test.php,servcheck_credential.php,servcheck_curl_code.php,servcheck_proxy.php,servcheck_ca.php', __('Service Check Admin', 'servcheck'), 1);
 
+	require_once(__DIR__ . '/includes/functions.php');
 	require_once(__DIR__ . '/includes/database.php');
 
 	servcheck_setup_database();
+
+	// a fresh install already has the current schema and credential format
+	set_config_option('servcheck_upgrade_level', SERVCHECK_UPGRADE_LEVEL);
 }
 
 /**

@@ -403,10 +403,12 @@ function servcheck_reencrypt_credentials(): int {
 		$cred = servcheck_decrypt_credential_data((string) $row['data']);
 
 		try {
+			// only replace the row if no one saved the credential since it was read
 			$saved = is_array($cred) && db_execute_prepared('UPDATE plugin_servcheck_credential
 				SET data = ?
-				WHERE id = ?',
-				[servcheck_encrypt_credential($cred), $row['id']]);
+				WHERE id = ?
+				AND data = ?',
+				[servcheck_encrypt_credential($cred), $row['id'], $row['data']]);
 		} catch (RuntimeException $e) {
 			$saved = false;
 		}

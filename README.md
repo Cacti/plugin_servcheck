@@ -148,6 +148,9 @@ Fingerprint** field, and later checks fail without logging in if the server
 presents a different key. After a planned host key change, clear the field or
 enter the new fingerprint (`ssh-keygen -lf` prints it). SCP tests enforce a
 fingerprint entered in that field; they need cURL 7.80 or later to do so.
+A remote data collector records the fingerprint in the main data collector's
+database, and does not log in to a new SSH server while that database is
+unreachable.
 
 Credentials are encrypted in the database with AES-256-GCM under a random key.
 Upgrading to 1.0 re-encrypts credentials saved by earlier releases; any it cannot

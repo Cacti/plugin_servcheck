@@ -341,30 +341,16 @@ function servcheck_ssh_verify_host_key(object $ssh, array $test, array &$results
 	$pinned = (string) ($test['ssh_hostkey'] ?? '');
 
 	if ($pinned === '') {
-		if (!empty($test['id'])) {
-			$saved = db_execute_prepared('UPDATE plugin_servcheck_test
-				SET ssh_hostkey = ?
-				WHERE id = ?
-				AND ssh_hostkey = ""',
-				[$fingerprint, $test['id']]);
-
-			// another worker may have recorded a different key first, so trust only what is stored
-			$pinned = $saved ? (string) db_fetch_cell_prepared('SELECT ssh_hostkey
-				FROM plugin_servcheck_test
-				WHERE id = ?',
-				[$test['id']]) : '';
-
-			if ($pinned === '') {
-				$results['error'] = 'Cannot record the SSH host key';
-
-				return false;
-			}
-
-			if ($pinned === $fingerprint) {
-				cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test['id'], false, 'SERVCHECK');
-			}
-		} else {
+		if (empty($test['id'])) {
 			return true;
+		}
+
+		$pinned = servcheck_ssh_record_host_key((int) $test['id'], $fingerprint);
+
+		if ($pinned === '') {
+			$results['error'] = 'Cannot record the SSH host key on the main data collector';
+
+			return false;
 		}
 	}
 
@@ -375,4 +361,49 @@ function servcheck_ssh_verify_host_key(object $ssh, array $test, array &$results
 	}
 
 	return true;
+}
+
+/**
+ * Records a host key fingerprint for a test that has none, in the main
+ * data collector's database so replication to remote data collectors
+ * cannot discard it, and returns the fingerprint stored there, which may be
+ * one another worker recorded first.
+ *
+ * @param int    $test_id     The plugin_servcheck_test.id.
+ * @param string $fingerprint The fingerprint the server presented.
+ *
+ * @return string The stored fingerprint, or '' when it cannot be recorded.
+ *
+ * @global array      $config           Cacti configuration; 'poller_id' identifies a remote data collector.
+ * @global mixed|null $remote_db_cnn_id The main database connection on a remote data collector.
+ */
+function servcheck_ssh_record_host_key(int $test_id, string $fingerprint): string {
+	global $config, $remote_db_cnn_id;
+
+	$cnn = false;
+
+	if (($config['poller_id'] ?? 1) > 1) {
+		if (empty($remote_db_cnn_id)) {
+			return '';
+		}
+
+		$cnn = $remote_db_cnn_id;
+	}
+
+	$saved = db_execute_prepared('UPDATE plugin_servcheck_test
+		SET ssh_hostkey = ?
+		WHERE id = ?
+		AND ssh_hostkey = ""',
+		[$fingerprint, $test_id], true, $cnn);
+
+	$stored = $saved ? (string) db_fetch_cell_prepared('SELECT ssh_hostkey
+		FROM plugin_servcheck_test
+		WHERE id = ?',
+		[$test_id], '', true, $cnn) : '';
+
+	if ($stored === $fingerprint) {
+		cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test_id, false, 'SERVCHECK');
+	}
+
+	return $stored;
 }

@@ -271,6 +271,11 @@ cacti_log("SERVCHECK STATS: $stats", false, 'SYSTEM');
 if ($poller_id == 1) {
 	set_config_option('stats_servcheck', $stats);
 
+	// retry converting pre-1.0 credentials until the legacy key can be removed
+	if (read_user_setting('servcheck_key', null, true, 1) !== null) {
+		servcheck_reencrypt_credentials();
+	}
+
 	// Remove logs older than the retention, including those of deleted or disabled tests
 	$retention = servcheck_log_retention();
 

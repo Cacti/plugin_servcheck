@@ -161,3 +161,38 @@ it('counts a credential as failed when the new key cannot be stored', function (
 
 	expect(servcheck_reencrypt_credentials())->toBe(1);
 });
+
+it('retries a failed migration and drops the old key once it succeeds', function () {
+	$legacy = random_bytes(32);
+	$data   = servcheck_test_legacy_encrypt(['password' => 'old'], $legacy);
+	$update = false;
+
+	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode($legacy);
+	$GLOBALS['__test_db_fetch_assoc_handler']         = fn() => [['id' => 6, 'data' => $data]];
+	$GLOBALS['__test_db_execute_prepared_handler']    = function ($sql, $params) use (&$update, $data) {
+		if (str_contains($sql, 'INSERT IGNORE')) {
+			$GLOBALS['__test_user_settings'][$params[0]] ??= $params[1];
+		}
+
+		if (str_contains($sql, 'UPDATE')) {
+			expect($params[2])->toBe($data);
+
+			return $update;
+		}
+
+		return true;
+	};
+
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '1';
+	$first = servcheck_reencrypt_credentials();
+
+	$update = true;
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '0';
+	$second = servcheck_reencrypt_credentials();
+
+	$deletes = array_filter($GLOBALS['__test_db_calls'], fn($call) => str_contains($call['sql'] ?? '', 'DELETE FROM settings_user'));
+
+	expect($first)->toBe(1)
+		->and($second)->toBe(0)
+		->and($deletes)->toHaveCount(1);
+});

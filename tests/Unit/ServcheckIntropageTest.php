@@ -139,6 +139,14 @@ describe('Intropage absent', function () {
 		expect($GLOBALS['__test_intropage'])->toBe([])
 			->and($GLOBALS['__test_db_calls'][0]['params'])->toBe(['servcheck_intropage_sync']);
 	});
+
+	it('declares the site variable as a string without the Intropage type list', function () {
+		if (function_exists('intropage_registration_request_var_types')) {
+			$this->markTestSkipped('The Intropage type list stub is already declared.');
+		}
+
+		expect(servcheck_intropage_site_var_type())->toBe('string');
+	});
 });
 
 describe('Intropage panel definitions', function () {
@@ -159,7 +167,7 @@ describe('Intropage panel definitions', function () {
 				->and(function_exists($panel['update_func']))->toBeTrue()
 				->and(strlen($panel['width']))->toBeLessThanOrEqual(20)
 				->and($panel['level'])->toBe(0)
-				->and($panel['request_vars'])->toBe([['name' => 'site', 'type' => 'string', 'required' => false, 'default' => '-1']]);
+				->and($panel['request_vars'])->toBe([['name' => 'site', 'type' => servcheck_intropage_site_var_type(), 'required' => false, 'default' => '-1']]);
 		}
 
 		expect($ids)->toContain('servcheck_fleet_triggers')
@@ -184,6 +192,29 @@ describe('Intropage panel definitions', function () {
 			->and(strlen($clipped))->toBeLessThanOrEqual(30)
 			->and(mb_check_encoding($clipped, 'UTF-8'))->toBeTrue()
 			->and($clipped)->toEndWith('…');
+	});
+
+	it('declares the site variable as numeric_list only when the installed Intropage supports it', function () {
+		if (!function_exists('intropage_registration_request_var_types')) {
+			function intropage_registration_request_var_types(): array {
+				return $GLOBALS['__test_intropage_var_types'];
+			}
+		}
+
+		$GLOBALS['__test_intropage_var_types'] = ['string' => true, 'int' => true];
+		$old_type = servcheck_intropage_site_var_type();
+		$old_hash = servcheck_intropage_hash(servcheck_intropage_panels());
+
+		$GLOBALS['__test_intropage_var_types']['numeric_list'] = true;
+		$new_panels = servcheck_intropage_panels();
+
+		expect($old_type)->toBe('string')
+			->and(servcheck_intropage_site_var_type())->toBe('numeric_list')
+			->and($new_panels[0]['request_vars'][0])->toBe(['name' => 'site', 'type' => 'numeric_list', 'required' => false, 'default' => '-1'])
+			// the changed definitions change the sync hash, so the next poll re-registers
+			->and(servcheck_intropage_hash($new_panels))->not->toBe($old_hash);
+
+		$GLOBALS['__test_intropage_var_types'] = ['string' => true];
 	});
 
 	it('maps panel ids back to cards', function () {
@@ -309,6 +340,25 @@ describe('Intropage panel rendering', function () {
 			->and($saved['panel']['data'])->toContain('servcheckDashSplit')
 			->and($saved['panel']['data'])->not->toContain('ccCardHeader')
 			->and($saved['panel']['data'])->not->toContain('ccTool');
+	});
+
+	it('reads the site variable as a numeric_list array or a comma separated string', function () {
+		$checks = [];
+
+		for ($i = 1; $i <= 200; $i++) {
+			$checks[] = servcheck_intropage_test_check($i, 'check-' . $i . '-' . str_repeat('x', 300));
+		}
+
+		servcheck_intropage_test_checks($checks);
+
+		// an oversized Status Grid links to the Dashboard for the Sites the panel read
+		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => [612, 0, 611]]], 0);
+		servcheck_intropage_update(['id' => 2, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '613,0, 612']], 0);
+
+		[$from_array, $from_string] = $GLOBALS['__test_panel_results'];
+
+		expect($from_array['panel']['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,611,612')
+			->and($from_string['panel']['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,612,613');
 	});
 
 	it('renders a log card without runs with a grey alarm', function () {

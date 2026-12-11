@@ -128,9 +128,11 @@ is uninstalled; nothing happens while Intropage is absent.
 - A card too large for a panel (a big Status Grid, for example) shows a short summary and a link to the Dashboard.
 - Closest to Duration Trigger and Checks by Data Collector show a "Not in use" notice when no check in the scope
   needs them.
-- Each panel declares a `site` request variable (`string`, default `-1`): `-1` or empty means all Sites, `0` means
-  No Site, a positive value is a Cacti site id, and values combine as a comma separated list (for example `3,7,0`)
-  or an array of ids passed as `$panel['vars']['site']`.
+- Each panel declares a `site` request variable (type `numeric_list` when the installed Intropage supports it,
+  otherwise `string`; default `-1`). Upgrading Intropage changes the definitions, so the next poller run re-registers
+  them with the new type. `-1` or empty means all Sites, `0` means No Site, a positive value is a Cacti site id, and
+  values combine as a comma separated list (for example `3,7,0`) or an array of ids passed as
+  `$panel['vars']['site']`.
 
 ## Graph template
 You can create graph for each test. How to and template is in templates directory. 

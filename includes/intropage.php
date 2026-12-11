@@ -95,12 +95,25 @@ function servcheck_intropage_panels(): array {
 			'include_file' => 'plugins/servcheck/includes/intropage.php',
 			'enabled'      => true,
 			'request_vars' => [
-				['name' => 'site', 'type' => 'string', 'required' => false, 'default' => '-1'],
+				['name' => 'site', 'type' => servcheck_intropage_site_var_type(), 'required' => false, 'default' => '-1'],
 			],
 		];
 	}
 
 	return $panels;
+}
+
+/**
+ * The request variable type of the 'site' panel variable: numeric_list when
+ * the installed Intropage supports it, otherwise string, which older Intropage
+ * releases accept (they reject a registration with an unknown type). An
+ * Intropage upgrade changes the definitions, and so the sync hash, which
+ * re-registers the panels with the new type.
+ *
+ * @return string
+ */
+function servcheck_intropage_site_var_type(): string {
+	return (function_exists('intropage_registration_request_var_types') && isset(intropage_registration_request_var_types()['numeric_list'])) ? 'numeric_list' : 'string';
 }
 
 /**

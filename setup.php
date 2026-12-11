@@ -438,6 +438,8 @@ function servcheck_replicate_out($data): array {
 		foreach ($tables as $table) {
 			replicate_out_table($rcnn_id, $tdata[$table], $table, $remote_poller_id);
 		}
+
+		servcheck_drop_remote_legacy_key($rcnn_id);
 	}
 
 	return $data;
@@ -499,14 +501,35 @@ function servcheck_replicate_keys($rcnn_id, $remote_poller_id, array $credential
 		}
 	}
 
-	if (!isset($values['servcheck_key']) && isset($remote_values['servcheck_key'])) {
+	return true;
+}
+
+/**
+ * Removes the pre-1.0 credential key from a remote data collector once the
+ * main data collector no longer has it and the remote's replicated
+ * credentials no longer need it; otherwise cleanup waits for a later sync.
+ * Called after the credential table is replicated.
+ *
+ * @param mixed $rcnn_id The remote database connection.
+ *
+ * @return void
+ */
+function servcheck_drop_remote_legacy_key($rcnn_id): void {
+	if (read_user_setting('servcheck_key', null, true, 1) !== null) {
+		return;
+	}
+
+	$remaining = db_fetch_cell_prepared('SELECT COUNT(*)
+		FROM plugin_servcheck_credential
+		WHERE data NOT LIKE ?',
+		[SERVCHECK_CIPHER_PREFIX . '%'], '', true, $rcnn_id);
+
+	if ((string) $remaining === '0') {
 		db_execute_prepared('DELETE FROM settings_user
 			WHERE user_id = 1
 			AND name = ?',
 			['servcheck_key'], true, $rcnn_id);
 	}
-
-	return true;
 }
 
 /**

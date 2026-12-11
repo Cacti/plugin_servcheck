@@ -103,3 +103,28 @@ it('does not replicate when the class is not "all"', function () {
 
 	expect($result)->toBe($data);
 });
+
+it('replicates the credential keys without truncating remote user settings, and drops a removed legacy key', function () {
+	$key = array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => base64_encode(random_bytes(32)));
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function ($sql, $params) use ($key) {
+		return str_contains($sql, 'settings_user') ? array($key) : array();
+	};
+
+	try {
+		servcheck_replicate_out(array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all'));
+	} finally {
+		unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	}
+
+	$replicated = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'replicate_out_table'));
+	$deleted    = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared' && str_contains($call['sql'], 'DELETE FROM settings_user')));
+
+	expect($replicated[0]['table'])->toBe('settings_user')
+		->and($replicated[0]['truncate'])->toBeFalse()
+		->and($replicated[0]['data'])->toBe(array($key))
+		->and(array_column($replicated, 'table'))->toContain('plugin_servcheck_credential')
+		->and($deleted)->toHaveCount(1)
+		->and($deleted[0]['params'])->toBe(array('servcheck_key'))
+		->and($deleted[0]['db_conn'])->toBe('remote');
+});

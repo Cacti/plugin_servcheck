@@ -415,6 +415,27 @@ function servcheck_replicate_out($data): array {
 	];
 
 	if ($class == 'all') {
+		// remote data collectors need the credential keys to decrypt the credentials replicated below;
+		// merge only these rows so other user settings on the remote are kept
+		$keys = db_fetch_assoc_prepared('SELECT *
+			FROM settings_user
+			WHERE user_id = 1
+			AND name IN (?, ?)',
+			['servcheck_key_v2', 'servcheck_key']);
+
+		$keys = is_array($keys) ? $keys : [];
+
+		if (cacti_sizeof($keys)) {
+			replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);
+		}
+
+		if (!in_array('servcheck_key', array_column($keys, 'name'), true)) {
+			db_execute_prepared('DELETE FROM settings_user
+				WHERE user_id = 1
+				AND name = ?',
+				['servcheck_key'], true, $rcnn_id);
+		}
+
 		foreach ($tables as $table) {
 			$tdata = db_fetch_assoc('SELECT * FROM ' . $table);
 			replicate_out_table($rcnn_id, $tdata, $table, $remote_poller_id);

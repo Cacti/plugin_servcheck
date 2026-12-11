@@ -301,7 +301,9 @@ if (!function_exists('exec_background')) {
 }
 
 if (!function_exists('replicate_out_table')) {
-	function replicate_out_table($rcnn_id, $data, $table, $remote_poller_id) {
+	function replicate_out_table($rcnn_id, &$data, $table, $remote_poller_id, $truncate = true, $exclude = false, $level = 0) {
+		$GLOBALS['__test_db_calls'][] = array('fn' => 'replicate_out_table', 'table' => $table, 'data' => $data, 'truncate' => $truncate);
+
 		return true;
 	}
 }

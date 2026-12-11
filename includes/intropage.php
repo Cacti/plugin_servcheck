@@ -86,7 +86,8 @@ function servcheck_intropage_panels(): array {
 			// PANEL_SYSTEM: the service checks are not scoped per user
 			'level'        => 0,
 			'width'        => servcheck_intropage_width($key),
-			'height'       => $card['expandable'] ? 'double' : 'normal',
+			// users grow a panel with Intropage's height control; content fits its rows
+			'height'       => 'normal',
 			'refresh'      => 300,
 			'trefresh'     => 0,
 			'update_func'  => 'servcheck_intropage_update',
@@ -339,16 +340,31 @@ function servcheck_intropage_fit(string $html, string $fallback, int $limit = SE
 }
 
 /**
- * Render a panel: the card body (no card chrome) and its alarm, a "not in
- * use" notice for an optional card that does not apply to the Site scope, or
- * a notice for an unknown panel.
+ * The rows a panel's content may take, as Intropage core panels size theirs:
+ * the user's "Number of lines" setting, doubled or tripled for a double or
+ * triple height panel; 5 when Intropage does not provide the count.
  *
- * @param string $key   The card identifier ('' when unknown).
- * @param int[]  $sites The Site scope.
+ * @param array $panel   The Intropage panel (height, ...).
+ * @param int   $user_id The Intropage user (0 for the poller).
+ *
+ * @return int
+ */
+function servcheck_intropage_lines(array $panel, int $user_id): int {
+	return function_exists('get_panel_lines_count') ? get_panel_lines_count((string) ($panel['height'] ?? 'normal'), (int) $user_id) : 5;
+}
+
+/**
+ * Render a panel: the card body (no card chrome) fitted to the panel's rows
+ * and its alarm, a "not in use" notice for an optional card that does not
+ * apply to the Site scope, or a notice for an unknown panel.
+ *
+ * @param string   $key   The card identifier ('' when unknown).
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The panel rows, or null for the dashboard's full card.
  *
  * @return array{data: string, alarm: string}
  */
-function servcheck_intropage_render(string $key, array $sites): array {
+function servcheck_intropage_render(string $key, array $sites, ?int $limit = null): array {
 	if ($key === '') {
 		return ['data' => servcheck_intropage_notice(__('This Service Check panel is no longer available.', 'servcheck')), 'alarm' => 'grey'];
 	}
@@ -357,7 +373,7 @@ function servcheck_intropage_render(string $key, array $sites): array {
 		return ['data' => servcheck_intropage_notice(__('Not in use: no service check in the selected Sites needs this card.', 'servcheck')), 'alarm' => 'grey'];
 	}
 
-	$html = servcheck_intropage_styled(servcheck_fleet_card_body($key, $sites));
+	$html = servcheck_intropage_styled(servcheck_fleet_card_body($key, $sites, $limit));
 
 	return [
 		'data'  => servcheck_intropage_fit($html, servcheck_intropage_fallback($key, $sites)),
@@ -377,7 +393,7 @@ function servcheck_intropage_render(string $key, array $sites): array {
 function servcheck_intropage_update(array $panel, int $user_id): void {
 	servcheck_fleet_window(servcheck_intropage_window(time()));
 
-	$result = servcheck_intropage_render(servcheck_intropage_card_key((string) ($panel['panel_id'] ?? '')), servcheck_fleet_site_list($panel['vars']['site'] ?? '-1'));
+	$result = servcheck_intropage_render(servcheck_intropage_card_key((string) ($panel['panel_id'] ?? '')), servcheck_fleet_site_list($panel['vars']['site'] ?? '-1'), servcheck_intropage_lines($panel, $user_id));
 
 	$panel['data']  = $result['data'];
 	$panel['alarm'] = $result['alarm'];

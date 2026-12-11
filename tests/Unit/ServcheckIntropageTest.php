@@ -140,6 +140,14 @@ describe('Intropage absent', function () {
 			->and($GLOBALS['__test_db_calls'][0]['params'])->toBe(['servcheck_intropage_sync']);
 	});
 
+	it('budgets five rows without the Intropage line count', function () {
+		if (function_exists('get_panel_lines_count')) {
+			$this->markTestSkipped('The Intropage line count stub is already declared.');
+		}
+
+		expect(servcheck_intropage_lines(['height' => 'triple'], 3))->toBe(5);
+	});
+
 	it('declares the site variable as a string without the Intropage type list', function () {
 		if (function_exists('intropage_registration_request_var_types')) {
 			$this->markTestSkipped('The Intropage type list stub is already declared.');
@@ -180,8 +188,7 @@ describe('Intropage panel definitions', function () {
 
 		expect($panels['servcheck_fleet_grid']['width'])->toBe('half-panel')
 			->and($widths)->toBe(['quarter-panel' => cacti_sizeof($panels) - 1, 'half-panel' => 1])
-			->and($panels['servcheck_fleet_grid']['height'])->toBe('double')
-			->and($panels['servcheck_fleet_health']['height'])->toBe('normal');
+			->and(array_unique(array_column($panels, 'height')))->toBe(['normal']);
 	});
 
 	it('cuts a long translated name on a character boundary', function () {
@@ -358,6 +365,86 @@ describe('Intropage panel rendering', function () {
 
 		expect($from_array['panel']['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,611,612')
 			->and($from_string['panel']['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,612,613');
+	});
+
+	it('budgets the user lines per panel height as Intropage core panels do', function () {
+		if (!function_exists('get_panel_lines_count')) {
+			function get_panel_lines_count(string $height, int $user_id): int {
+				$GLOBALS['__test_lines_users'][] = $user_id;
+
+				return 5 * (['double' => 2, 'triple' => 3][$height] ?? 1);
+			}
+		}
+
+		expect(servcheck_intropage_lines(['height' => 'normal'], 4))->toBe(5)
+			->and(servcheck_intropage_lines([], 4))->toBe(5)
+			->and(servcheck_intropage_lines(['height' => 'double'], 4))->toBe(10)
+			->and(servcheck_intropage_lines(['height' => 'triple'], 4))->toBe(15)
+			->and($GLOBALS['__test_lines_users'])->toBe([4, 4, 4, 4]);
+	});
+
+	it('keeps the items that fit the rows left, with a row for the "+N more" line', function () {
+		$items = range(1, 10);
+
+		expect(servcheck_fleet_take($items, null, 3))->toBe($items)
+			->and(servcheck_fleet_take($items, 11, 1))->toBe($items)
+			->and(servcheck_fleet_take($items, 5, 1))->toBe([1, 2, 3])
+			->and(servcheck_fleet_take(range(1, 12), 5, 0, 2))->toBe([1, 2, 3, 4, 5, 6, 7, 8])
+			->and(servcheck_fleet_take($items, 5, 0, 1, 2))->toBe([1, 2])
+			->and(servcheck_fleet_take($items, 2, 4))->toBe([1])
+			->and(servcheck_fleet_more(0, []))->toBe('');
+	});
+
+	it('fits a table card to a normal panel with a "+N more" link, leaving the dashboard card whole', function () {
+		$checks = [];
+		$totals = [];
+
+		for ($i = 1; $i <= 12; $i++) {
+			$checks[] = servcheck_intropage_test_check($i, 'offender-' . $i, 'error');
+			$totals[] = ['test_id' => $i, 'ok' => 10, 'bad' => 20 - $i, 'runs' => 30 - $i, 'avg' => 0.5, 'min' => 0.1, 'max' => 0.9];
+		}
+
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($checks, $totals): array {
+			if (str_contains($sql, 'FROM plugin_servcheck_test AS t')) {
+				return $checks;
+			}
+
+			return str_contains($sql, 'COUNT(*) AS runs') ? $totals : [];
+		};
+
+		servcheck_intropage_update(['id' => 3, 'panel_id' => 'servcheck_fleet_offenders', 'height' => 'normal', 'vars' => ['site' => '621']], 0);
+
+		$data = $GLOBALS['__test_panel_results'][0]['panel']['data'];
+		$card = servcheck_fleet_card_body('offenders', [621]);
+
+		// a header row, three offenders and the "+N more" row fill the five rows
+		expect(substr_count($data, '<tr>'))->toBe(4)
+			->and($data)->toContain('offender-1<')
+			->and($data)->toContain('offender-3<')
+			->and($data)->not->toContain('offender-4<')
+			->and(substr_count($data, 'servcheck_test.php?action=dashboard&amp;site=621">'))->toBe(1)
+			->and($data)->toContain('more</a></p>')
+			->and(substr_count($card, '<tr>'))->toBe(13)
+			->and($card)->not->toContain('more</a>');
+	});
+
+	it('gives a taller panel more rows', function () {
+		$checks = [];
+
+		for ($i = 1; $i <= 50; $i++) {
+			$checks[] = servcheck_intropage_test_check($i, 'tile-' . $i);
+		}
+
+		servcheck_intropage_test_checks($checks);
+
+		$normal = servcheck_intropage_render('grid', [622], 5)['data'];
+		$double = servcheck_intropage_render('grid', [622], 10)['data'];
+
+		// four tiles a row in the two-column panel, less the "+N more" row
+		expect(substr_count($normal, 'ccTile '))->toBe(16)
+			->and($normal)->toContain('more</a></p>')
+			->and(substr_count($double, 'ccTile '))->toBe(36)
+			->and($double)->toContain('more</a></p>');
 	});
 
 	it('renders a log card without runs with a grey alarm', function () {

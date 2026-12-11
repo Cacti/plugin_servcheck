@@ -1032,13 +1032,55 @@ function servcheck_fleet_card_meta(array $sites): array {
 }
 
 /**
+ * The items of a row-limited card that fit an Intropage panel. Everything is
+ * kept when there is no limit or it all fits; otherwise as many as fit in the
+ * rows left after the rows already used and one "+N more" row, at least one.
+ *
+ * @param array    $items     The items, in display order.
+ * @param int|null $limit     The panel rows, or null for no limit.
+ * @param int      $used      The rows the card already uses.
+ * @param int      $per_line  Items sharing a row (tiles).
+ * @param int      $item_rows Rows each item takes.
+ *
+ * @return array The items to show, keys kept.
+ */
+function servcheck_fleet_take(array $items, ?int $limit, int $used, int $per_line = 1, int $item_rows = 1): array {
+	if ($limit === null || $used + (int) ceil(cacti_sizeof($items) / $per_line) * $item_rows <= $limit) {
+		return $items;
+	}
+
+	return array_slice($items, 0, max(1, intdiv($limit - $used - 1, $item_rows)) * $per_line, true);
+}
+
+/**
+ * The muted "+N more" row of a row-limited card, linking to the dashboard.
+ *
+ * @param int   $hidden The items left out.
+ * @param int[] $sites  The Site scope.
+ *
+ * @return string '' when nothing was left out.
+ */
+function servcheck_fleet_more(int $hidden, array $sites): string {
+	global $config;
+
+	if ($hidden <= 0) {
+		return '';
+	}
+
+	$url = $config['url_path'] . 'plugins/servcheck/servcheck_test.php?action=dashboard&site=' . servcheck_fleet_site_value($sites);
+
+	return '<p class="servcheckDashNote"><a href="' . html_escape($url) . '">' . __esc('+%s more', number_format_i18n($hidden, 0), 'servcheck') . '</a></p>';
+}
+
+/**
  * Service Health: the share of tested checks that are OK and a tile per state.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_health(array $sites): string {
+function servcheck_fleet_body_health(array $sites, ?int $limit = null): string {
 	$counts = servcheck_fleet_state_counts($sites);
 	$total  = array_sum($counts);
 
@@ -1051,6 +1093,11 @@ function servcheck_fleet_body_health(array $sites): string {
 	$tiles  = [];
 
 	foreach (servcheck_fleet_state_labels() as $state => $label) {
+		// a row-limited panel shows only the states that hold checks
+		if ($limit !== null && $counts[$state] === 0) {
+			continue;
+		}
+
 		$tiles[] = [
 			'value'    => number_format_i18n($counts[$state], 0),
 			'label'    => $label,
@@ -1058,21 +1105,31 @@ function servcheck_fleet_body_health(array $sites): string {
 		];
 	}
 
+	$ring = servcheck_dash_ring($pct ?? 0.0, servcheck_dash_pct($pct), __('%s of %s OK', number_format_i18n($counts['ok'], 0), number_format_i18n($tested, 0), 'servcheck'), $pct === null ? 'none' : ($pct >= 100 ? 'up' : ($counts['error'] > 0 ? 'down' : 'warn')));
+
+	if ($limit !== null && 3 + (int) ceil(cacti_sizeof($tiles) / 2) > $limit) {
+		$ring = '';
+	}
+
+	$shown = servcheck_fleet_take($tiles, $limit, $ring === '' ? 0 : 3, 2);
+
 	return '<div class="servcheckDashSplit">'
-		. servcheck_dash_ring($pct ?? 0.0, servcheck_dash_pct($pct), __('%s of %s OK', number_format_i18n($counts['ok'], 0), number_format_i18n($tested, 0), 'servcheck'), $pct === null ? 'none' : ($pct >= 100 ? 'up' : ($counts['error'] > 0 ? 'down' : 'warn')))
-		. servcheck_dash_tiles($tiles)
-		. '</div>';
+		. $ring
+		. servcheck_dash_tiles($shown)
+		. '</div>'
+		. servcheck_fleet_more(cacti_sizeof($tiles) - cacti_sizeof($shown), $sites);
 }
 
 /**
  * Availability: successful runs out of all runs over the timespan on a gauge
  * spanning 90-100%, and the failed runs compared with the previous timespan.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_availability(array $sites): string {
+function servcheck_fleet_body_availability(array $sites, ?int $limit = null): string {
 	$window  = servcheck_fleet_window();
 	$current = servcheck_fleet_run_totals($sites, $window['begin'], $window['end']);
 	$pct     = servcheck_fleet_availability($current['ok'], $current['bad']);
@@ -1081,21 +1138,28 @@ function servcheck_fleet_body_availability(array $sites): string {
 		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
 	}
 
-	return servcheck_dash_gauge(servcheck_fleet_gauge_fill($pct), servcheck_dash_pct($pct),
-			__('%s runs', number_format_i18n($current['ok'] + $current['bad'], 0), 'servcheck'),
-			servcheck_fleet_availability_severity($pct), [90, 99])
-		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($sites, $window, $current['bad']), false);
+	$html = servcheck_dash_gauge(servcheck_fleet_gauge_fill($pct), servcheck_dash_pct($pct),
+		__('%s runs', number_format_i18n($current['ok'] + $current['bad'], 0), 'servcheck'),
+		servcheck_fleet_availability_severity($pct), [90, 99]);
+
+	// the gauge takes three rows and the failed runs one more
+	if ($limit === null || $limit >= 4) {
+		$html .= servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($sites, $window, $current['bad']), false);
+	}
+
+	return $html;
 }
 
 /**
  * Certificate Expiry: the checks verifying certificates per expiry bucket and
  * those expiring within 30 days.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_certs(array $sites): string {
+function servcheck_fleet_body_certs(array $sites, ?int $limit = null): string {
 	$expiry = servcheck_fleet_cert_expiry($sites);
 
 	if ($expiry === []) {
@@ -1126,6 +1190,11 @@ function servcheck_fleet_body_certs(array $sites): string {
 	$tiles = [];
 
 	foreach ($labels as $bucket => $label) {
+		// a row-limited panel shows only the buckets that hold certificates
+		if ($limit !== null && $counts[$bucket] === 0) {
+			continue;
+		}
+
 		$tiles[] = ['value' => number_format_i18n($counts[$bucket], 0), 'label' => $label[0], 'severity' => $counts[$bucket] > 0 ? $label[1] : 'none'];
 	}
 
@@ -1134,16 +1203,19 @@ function servcheck_fleet_body_certs(array $sites): string {
 	if ($soonest !== []) {
 		asort($soonest);
 
+		// the tile rows and the table header come first
+		$shown = servcheck_fleet_take($soonest, $limit, (int) ceil(cacti_sizeof($tiles) / 2) + 1);
+
 		$html .= '<table class="servcheckDashTable"><thead><tr>' . servcheck_dash_th(__('Service Check', 'servcheck')) . servcheck_dash_th(__('Days Left', 'servcheck'), true) . '</tr></thead><tbody>';
 
-		foreach ($soonest as $id => $expires) {
+		foreach ($shown as $id => $expires) {
 			$days = (int) floor(($expires - $now) / 86400);
 
 			$html .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
 				. servcheck_dash_num_td(number_format_i18n($days, 0), $days) . '</tr>';
 		}
 
-		$html .= '</tbody></table>';
+		$html .= '</tbody></table>' . servcheck_fleet_more(cacti_sizeof($soonest) - cacti_sizeof($shown), $sites);
 	}
 
 	return $html;
@@ -1152,11 +1224,12 @@ function servcheck_fleet_body_certs(array $sites): string {
 /**
  * Status Grid: one tile per check, worst state first, linked to its history.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_grid(array $sites): string {
+function servcheck_fleet_body_grid(array $sites, ?int $limit = null): string {
 	$tests = servcheck_fleet_tests($sites);
 
 	if ($tests === []) {
@@ -1170,9 +1243,11 @@ function servcheck_fleet_body_grid(array $sites): string {
 		return [$rank[$a['state']], strtolower($a['name'])] <=> [$rank[$b['state']], strtolower($b['name'])];
 	});
 
+	// four tiles a row in the two-column Intropage panel
+	$shown = $limit === null ? array_slice($tests, 0, SERVCHECK_DASH_GRID_MAX, true) : servcheck_fleet_take($tests, $limit, 0, 4);
 	$tiles = [];
 
-	foreach (array_slice($tests, 0, SERVCHECK_DASH_GRID_MAX, true) as $id => $test) {
+	foreach ($shown as $id => $test) {
 		$detail  = servcheck_fleet_family_label(servcheck_fleet_family((string) $test['type'])) . ' · ' . $test['hostname'];
 		$detail .= ($test['state'] === 'error' && (string) $test['last_error'] !== '') ? ' · ' . $test['last_error'] : '';
 
@@ -1186,6 +1261,10 @@ function servcheck_fleet_body_grid(array $sites): string {
 	}
 
 	$html = '<div class="servcheckDashGrid">' . servcheck_dash_tiles($tiles) . '</div>';
+
+	if ($limit !== null) {
+		return $html . servcheck_fleet_more(cacti_sizeof($tests) - cacti_sizeof($shown), $sites);
+	}
 
 	if (cacti_sizeof($tests) > SERVCHECK_DASH_GRID_MAX) {
 		$html .= '<p class="servcheckDashNote">' . __esc('Showing the %d worst of %d checks. Use the Tests tab for the rest.', SERVCHECK_DASH_GRID_MAX, cacti_sizeof($tests), 'servcheck') . '</p>';
@@ -1218,20 +1297,23 @@ function servcheck_fleet_by_family(array $sites): array {
 /**
  * Results by Protocol: a stacked bar of the check states of each family.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_protocols(array $sites): string {
+function servcheck_fleet_body_protocols(array $sites, ?int $limit = null): string {
 	$families = servcheck_fleet_by_family($sites);
 
 	if ($families === []) {
 		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
 	}
 
-	$html = '';
+	// each family takes two rows: its heading and bar, then the legend
+	$shown = servcheck_fleet_take($families, $limit, 0, 1, 2);
+	$html  = '';
 
-	foreach ($families as $family => $tests) {
+	foreach ($shown as $family => $tests) {
 		$counts = ['up' => 0, 'warn' => 0, 'down' => 0, 'none' => 0];
 
 		foreach ($tests as $test) {
@@ -1249,17 +1331,18 @@ function servcheck_fleet_body_protocols(array $sites): string {
 			. '</div>';
 	}
 
-	return $html;
+	return $html . servcheck_fleet_more(cacti_sizeof($families) - cacti_sizeof($shown), $sites);
 }
 
 /**
  * Protocol Mix: the share of checks per protocol family.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_mix(array $sites): string {
+function servcheck_fleet_body_mix(array $sites, ?int $limit = null): string {
 	$segments = [];
 	$total    = 0;
 
@@ -1273,10 +1356,13 @@ function servcheck_fleet_body_mix(array $sites): string {
 	}
 
 	// the shared series palette has six colours, so fold the smallest families
-	// into one segment rather than repeat a colour
-	if (cacti_sizeof($segments) > 6) {
-		$rest       = array_slice($segments, 5);
-		$segments   = array_slice($segments, 0, 5);
+	// into one segment rather than repeat a colour; without core's donut each
+	// segment is a row, so a row-limited panel folds down to its rows
+	$most = ($limit === null || function_exists('card_donut')) ? 6 : max(2, $limit);
+
+	if (cacti_sizeof($segments) > $most) {
+		$rest       = array_slice($segments, $most - 1);
+		$segments   = array_slice($segments, 0, $most - 1);
 		$segments[] = ['count' => array_sum(array_column($rest, 'count')), 'label' => __('Other', 'servcheck')];
 	}
 
@@ -1286,11 +1372,12 @@ function servcheck_fleet_body_mix(array $sites): string {
 /**
  * Alert Coverage: the share of enabled checks that notify someone on failure.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_alerting(array $sites): string {
+function servcheck_fleet_body_alerting(array $sites, ?int $limit = null): string {
 	$counts     = ['notifies' => 0, 'no_recipients' => 0, 'off' => 0];
 	$recipients = servcheck_fleet_recipients();
 
@@ -1306,17 +1393,25 @@ function servcheck_fleet_body_alerting(array $sites): string {
 		return servcheck_dash_empty(__('No enabled service checks in this scope.', 'servcheck'));
 	}
 
-	$pct = $counts['notifies'] / $total * 100;
+	$pct  = $counts['notifies'] / $total * 100;
+	$note = $recipients['suppressed'] ? '<p class="servcheckDashNote">' . __esc('Notifications are disabled for all service checks in the Servcheck settings.', 'servcheck') . '</p>' : '';
 
 	// the filled cells are the checks that notify, so they are always drawn as
 	// good; checks without recipients raise the card's header accent instead
-	return servcheck_dash_waffle($pct, __('%s of enabled checks notify someone when they fail', servcheck_dash_pct($pct), 'servcheck'), 'up')
+	$waffle = servcheck_dash_waffle($pct, __('%s of enabled checks notify someone when they fail', servcheck_dash_pct($pct), 'servcheck'), 'up');
+
+	// a row-limited panel keeps the bar and its legend (two rows) and the note
+	if ($limit !== null && 3 + 2 + ($note === '' ? 0 : 1) > $limit) {
+		$waffle = '';
+	}
+
+	return $waffle
 		. servcheck_dash_stack([
 			['count' => $counts['notifies'],      'severity' => 'up',   'label' => __('Notifies', 'servcheck')],
 			['count' => $counts['no_recipients'], 'severity' => 'down', 'label' => __('No recipients', 'servcheck')],
 			['count' => $counts['off'],           'severity' => 'none', 'label' => __('Notifications off', 'servcheck')],
 		])
-		. ($recipients['suppressed'] ? '<p class="servcheckDashNote">' . __esc('Notifications are disabled for all service checks in the Servcheck settings.', 'servcheck') . '</p>' : '');
+		. $note;
 }
 
 /**
@@ -1358,11 +1453,12 @@ function servcheck_fleet_failure_delta(array $sites, array $window, int $current
  * Failed Runs: failed runs per time bucket over the timespan, with the total
  * compared with the previous timespan.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_failures(array $sites): string {
+function servcheck_fleet_body_failures(array $sites, ?int $limit = null): string {
 	$window  = servcheck_fleet_window();
 	$current = servcheck_fleet_run_totals($sites, $window['begin'], $window['end']);
 
@@ -1372,9 +1468,10 @@ function servcheck_fleet_body_failures(array $sites): string {
 
 	$series = servcheck_fleet_series(servcheck_fleet_buckets($sites, $window), 'bad', 0, servcheck_fleet_bucket_count($window));
 
+	// the total and the chart take four rows; the note needs a fifth
 	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($sites, $window, $current['bad']), false)
 		. servcheck_dash_columns($series, __('Failed runs per %s', servcheck_fleet_bucket_label($window), 'servcheck'), $current['bad'] > 0 ? 'down' : 'up')
-		. '<p class="servcheckDashNote">' . __esc('Each column is %s; oldest on the left.', servcheck_fleet_bucket_label($window), 'servcheck') . '</p>';
+		. ($limit === null || $limit >= 5 ? '<p class="servcheckDashNote">' . __esc('Each column is %s; oldest on the left.', servcheck_fleet_bucket_label($window), 'servcheck') . '</p>' : '');
 }
 
 /**
@@ -1403,11 +1500,12 @@ function servcheck_fleet_bucket_label(array $window): string {
  * Response Time by Protocol: the spread of each check's average response time
  * over the timespan, as one box plot per protocol family.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_latency(array $sites): string {
+function servcheck_fleet_body_latency(array $sites, ?int $limit = null): string {
 	$window = servcheck_fleet_window();
 	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
 	$tests  = servcheck_fleet_tests($sites);
@@ -1436,26 +1534,28 @@ function servcheck_fleet_body_latency(array $sites): string {
 	});
 
 	$scale = servcheck_fleet_nice_scale($high);
+	$shown = servcheck_fleet_take($stats, $limit, 0);
 	$html  = '';
 
-	foreach ($stats as $family => $stat) {
+	foreach ($shown as $family => $stat) {
 		$html .= servcheck_dash_box(servcheck_fleet_family_label($family),
 			__('median %s · %d checks', servcheck_dash_duration($stat['median']), cacti_sizeof($groups[$family]), 'servcheck'),
 			$stat, $scale, 'none', servcheck_dash_duration(0), servcheck_dash_duration($scale));
 	}
 
-	return $html;
+	return $html . servcheck_fleet_more(cacti_sizeof($stats) - cacti_sizeof($shown), $sites);
 }
 
 /**
  * Slowest Checks: the average response time trend of the five checks with the
  * highest average over the timespan.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_slowest(array $sites): string {
+function servcheck_fleet_body_slowest(array $sites, ?int $limit = null): string {
 	$window = servcheck_fleet_window();
 	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
 	$tests  = servcheck_fleet_tests($sites);
@@ -1472,35 +1572,50 @@ function servcheck_fleet_body_slowest(array $sites): string {
 		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
 	}
 
-	$per_test = [];
+	// a row-limited panel drops the chart (three rows) before cutting the table
+	$chart = $limit === null || 3 + 1 + cacti_sizeof($top) <= $limit;
+	$shown = servcheck_fleet_take($top, $limit, 1);
+	$html  = '';
 
-	foreach (servcheck_fleet_buckets($sites, $window, $top) as $row) {
-		$per_test[(int) $row['test_id']][] = $row;
+	if ($chart) {
+		$per_test = [];
+
+		foreach (servcheck_fleet_buckets($sites, $window, $top) as $row) {
+			$per_test[(int) $row['test_id']][] = $row;
+		}
+
+		$series = [];
+
+		foreach ($top as $id) {
+			$series[] = ['values' => servcheck_fleet_series($per_test[$id] ?? [], 'avg', null, servcheck_fleet_bucket_count($window)), 'label' => $tests[$id]['name']];
+		}
+
+		$html .= servcheck_dash_multiline($series, __('Average response time of the slowest checks per %s', servcheck_fleet_bucket_label($window), 'servcheck'));
 	}
 
-	$series = [];
-	$rows   = '';
+	$rows = '';
 
-	foreach ($top as $id) {
-		$series[] = ['values' => servcheck_fleet_series($per_test[$id] ?? [], 'avg', null, servcheck_fleet_bucket_count($window)), 'label' => $tests[$id]['name']];
-		$rows    .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
+	foreach ($shown as $id) {
+		$rows .= '<tr><td><a class="linkEditMain" href="' . html_escape(servcheck_dash_history_url($id)) . '">' . html_escape($tests[$id]['name']) . '</a></td>'
 			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['avg']), $totals[$id]['avg'])
 			. servcheck_dash_num_td(servcheck_dash_duration($totals[$id]['max']), $totals[$id]['max']) . '</tr>';
 	}
 
-	return servcheck_dash_multiline($series, __('Average response time of the slowest checks per %s', servcheck_fleet_bucket_label($window), 'servcheck'))
-		. '<table class="servcheckDashTable"><thead><tr>' . servcheck_dash_th(__('Service Check', 'servcheck')) . servcheck_dash_th(__('Average', 'servcheck'), true) . servcheck_dash_th(__('Maximum', 'servcheck'), true) . '</tr></thead><tbody>' . $rows . '</tbody></table>';
+	return $html
+		. '<table class="servcheckDashTable"><thead><tr>' . servcheck_dash_th(__('Service Check', 'servcheck')) . servcheck_dash_th(__('Average', 'servcheck'), true) . servcheck_dash_th(__('Maximum', 'servcheck'), true) . '</tr></thead><tbody>' . $rows . '</tbody></table>'
+		. servcheck_fleet_more(cacti_sizeof($top) - cacti_sizeof($shown), $sites);
 }
 
 /**
  * Closest to Duration Trigger: the response time range of the checks with a
  * duration trigger, nearest the trigger first, with the trigger marked.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_triggers(array $sites): string {
+function servcheck_fleet_body_triggers(array $sites, ?int $limit = null): string {
 	$window = servcheck_fleet_window();
 	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
 	$rows   = [];
@@ -1521,9 +1636,10 @@ function servcheck_fleet_body_triggers(array $sites): string {
 		return $b['ratio'] <=> $a['ratio'];
 	});
 
-	$html = '';
+	$shown = $limit === null ? array_slice($rows, 0, 10, true) : servcheck_fleet_take($rows, $limit, 0);
+	$html  = '';
 
-	foreach (array_slice($rows, 0, 10, true) as $row) {
+	foreach ($shown as $row) {
 		$scale = servcheck_fleet_nice_scale(max($row['trigger'] * 1.25, (float) $row['max']));
 		$sev   = (float) $row['max'] > $row['trigger'] ? 'down' : ((float) $row['avg'] > $row['trigger'] * 0.8 ? 'warn' : 'up');
 
@@ -1533,18 +1649,19 @@ function servcheck_fleet_body_triggers(array $sites): string {
 			servcheck_dash_duration(0), servcheck_dash_duration($scale));
 	}
 
-	return $html;
+	return $html . ($limit === null ? '' : servcheck_fleet_more(cacti_sizeof($rows) - cacti_sizeof($shown), $sites));
 }
 
 /**
  * Top Offenders: the checks with failed runs in the timespan, most failures
  * first, with each one's failed runs over time.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_offenders(array $sites): string {
+function servcheck_fleet_body_offenders(array $sites, ?int $limit = null): string {
 	$window = servcheck_fleet_window();
 	$totals = array_filter(servcheck_fleet_log_totals($sites, $window['begin'], $window['end']), function (array $row): bool {
 		return (int) $row['bad'] > 0;
@@ -1558,8 +1675,10 @@ function servcheck_fleet_body_offenders(array $sites): string {
 		return (int) $b['bad'] <=> (int) $a['bad'];
 	});
 
-	$totals   = array_slice($totals, 0, 25, true);
-	$tests    = servcheck_fleet_tests($sites);
+	// the table header takes a row of a row-limited panel
+	$offenders = cacti_sizeof($totals);
+	$totals    = $limit === null ? array_slice($totals, 0, 25, true) : servcheck_fleet_take($totals, $limit, 1);
+	$tests     = servcheck_fleet_tests($sites);
 	$labels   = servcheck_fleet_state_labels();
 	$per_test = [];
 
@@ -1592,17 +1711,18 @@ function servcheck_fleet_body_offenders(array $sites): string {
 			. '</tr>';
 	}
 
-	return $html . '</tbody></table>';
+	return $html . '</tbody></table>' . ($limit === null ? '' : servcheck_fleet_more($offenders - cacti_sizeof($totals), $sites));
 }
 
 /**
  * Checks by Data Collector: the scoped checks and failing checks per poller.
  *
- * @param int[] $sites The Site scope.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_body_pollers(array $sites): string {
+function servcheck_fleet_body_pollers(array $sites, ?int $limit = null): string {
 	$names  = array_column((array) db_fetch_assoc('SELECT id, name FROM poller'), 'name', 'id');
 	$counts = [];
 
@@ -1631,7 +1751,9 @@ function servcheck_fleet_body_pollers(array $sites): string {
 		];
 	}
 
-	return servcheck_dash_distribution($rows);
+	$shown = servcheck_fleet_take($rows, $limit, 0);
+
+	return servcheck_dash_distribution($shown) . servcheck_fleet_more(cacti_sizeof($rows) - cacti_sizeof($shown), $sites);
 }
 
 /**
@@ -1672,12 +1794,13 @@ function servcheck_fleet_card_hint(string $key): string {
 /**
  * Render the body of a dashboard card.
  *
- * @param string $key  The card identifier.
- * @param int[]  $sites The Site scope.
+ * @param string   $key   The card identifier.
+ * @param int[]    $sites The Site scope.
+ * @param int|null $limit The Intropage panel rows to fit, or null for no limit.
  *
  * @return string
  */
-function servcheck_fleet_card_body(string $key, array $sites): string {
+function servcheck_fleet_card_body(string $key, array $sites, ?int $limit = null): string {
 	$bodies = [
 		'health'       => 'servcheck_fleet_body_health',
 		'availability' => 'servcheck_fleet_body_availability',
@@ -1694,7 +1817,7 @@ function servcheck_fleet_card_body(string $key, array $sites): string {
 		'pollers'      => 'servcheck_fleet_body_pollers',
 	];
 
-	return isset($bodies[$key]) ? $bodies[$key]($sites) : '';
+	return isset($bodies[$key]) ? $bodies[$key]($sites, $limit) : '';
 }
 
 /**

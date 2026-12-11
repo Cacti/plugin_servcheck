@@ -122,12 +122,17 @@ is uninstalled; nothing happens while Intropage is absent.
 - The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
   panel permissions decide who sees them.
 - Every panel takes one of Intropage's three columns (`quarter-panel`), except the Status Grid, which takes two
-  (`half-panel`).
+  (`half-panel`). Every panel registers with the normal height; grow it with Intropage's height control.
+- Panel content fits the panel's rows the way Intropage's own panels do: the user's **Number of lines** setting
+  (5 by default), doubled or tripled for a double or triple height panel. Each table, list or bar row takes a row,
+  a row of summary tiles takes one (two tiles a row, four in the Status Grid), and a chart or gauge takes three.
+  Charts and notes go first when space is short, and a cut list ends with a muted **+N more** link to the Dashboard.
+  The Dashboard itself still shows every card in full.
 - A panel shows the card's body without the card toolbar, and its alarm follows the card's header state (error red,
   warning yellow, OK green, otherwise grey). The log-based cards cover the last day. Intropage loads only the shared
   Card API stylesheet, so a panel that uses the plugin's own classes starts with one link to `css/dashboard.css`
   (versioned with the plugin version), whose rules are all scoped to `servcheck` classes and ids.
-- A card too large for a panel (a big Status Grid, for example) shows a short summary and a link to the Dashboard.
+- A card still too large for its panel data shows a short summary and a link to the Dashboard.
 - Closest to Duration Trigger and Checks by Data Collector show a "Not in use" notice when no check in the scope
   needs them.
 - Each panel declares a `site` request variable (type `numeric_list` when the installed Intropage supports it,

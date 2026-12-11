@@ -450,6 +450,10 @@ if (!function_exists('get_filter_request_var')) {
 	}
 }
 
+if (!defined('FILTER_VALIDATE_IS_NUMERIC_LIST')) {
+	define('FILTER_VALIDATE_IS_NUMERIC_LIST', 100001);
+}
+
 if (!function_exists('isset_request_var')) {
 	function isset_request_var($name) {
 		return isset($_REQUEST[$name]);

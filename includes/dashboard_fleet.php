@@ -24,7 +24,7 @@
 
 /*
  * The Service Check Dashboard: fleet-wide cards over every service check, or
- * the checks of one Cacti Site. Service checks are keyed by hostname/IP address
+ * the checks of the selected Cacti Sites. Service checks are keyed by hostname/IP address
  * rather than by device, so a check belongs to a Site through the Cacti device
  * whose hostname matches its hostname (without a port or IPv6 brackets) or its
  * IP address, as the Monitor plugin matches them. Checks matching no device
@@ -153,18 +153,78 @@ function servcheck_fleet_site_map(): array {
 }
 
 /**
- * The service checks in a Site scope.
+ * Normalize a Site scope to a sorted list of unique site ids. Accepts an array
+ * of ids or a comma separated list (a single legacy id included); -1 or an
+ * empty value means all Sites (an empty list), 0 means checks without a Site,
+ * and pieces that are not whole numbers are dropped.
  *
- * @param int   $site The site id, or 0 for checks without a Site.
- * @param array $map  A servcheck_fleet_site_map() value.
+ * @param mixed $value The requested or remembered Site scope.
+ *
+ * @return int[] The site ids; empty for all Sites.
+ */
+function servcheck_fleet_site_list($value): array {
+	$pieces = is_array($value) ? $value : explode(',', is_scalar($value) ? (string) $value : '');
+	$sites  = [];
+
+	foreach ($pieces as $piece) {
+		if (!is_scalar($piece) || !preg_match('/^\s*-?[0-9]+\s*$/', (string) $piece)) {
+			continue;
+		}
+
+		$site = (int) $piece;
+
+		if ($site === -1) {
+			return [];
+		}
+
+		if ($site >= 0) {
+			$sites[$site] = $site;
+		}
+	}
+
+	sort($sites);
+
+	return array_values($sites);
+}
+
+/**
+ * The request/setting value of a Site scope: the comma separated site ids, or
+ * -1 for all Sites.
+ *
+ * @param int[] $sites The Site scope.
+ *
+ * @return string
+ */
+function servcheck_fleet_site_value(array $sites): string {
+	return $sites === [] ? '-1' : implode(',', $sites);
+}
+
+/**
+ * A comma separated list of $count prepared statement placeholders.
+ *
+ * @param int $count The number of placeholders.
+ *
+ * @return string
+ */
+function servcheck_fleet_placeholders(int $count): string {
+	return implode(', ', array_fill(0, max(1, $count), '?'));
+}
+
+/**
+ * The service checks in a Site scope: those matching a device of a selected
+ * Site and, when 0 is selected, those matching no device with a Site.
+ *
+ * @param int[] $sites The site ids (0 for no Site); not empty.
+ * @param array $map   A servcheck_fleet_site_map() value.
  *
  * @return int[] Service check ids.
  */
-function servcheck_fleet_scope_ids(int $site, array $map): array {
-	$ids = [];
+function servcheck_fleet_scope_ids(array $sites, array $map): array {
+	$no_site = in_array(0, $sites, true);
+	$ids     = [];
 
-	foreach ($map as $id => $sites) {
-		if ($site === 0 ? $sites === [] : in_array($site, $sites, true)) {
+	foreach ($map as $id => $test_sites) {
+		if (($no_site && $test_sites === []) || array_intersect($test_sites, $sites) !== []) {
 			$ids[] = (int) $id;
 		}
 	}
@@ -175,94 +235,105 @@ function servcheck_fleet_scope_ids(int $site, array $map): array {
 /**
  * The service check condition (over alias t) and bound values for a Site scope.
  *
- * @param int $site The site id, 0 for no Site, or -1 for all.
+ * @param int[] $sites The site ids (0 for no Site); empty for all Sites.
  *
  * @return array{0: string, 1: array}
  */
-function servcheck_fleet_scope(int $site): array {
-	if ($site < 0) {
+function servcheck_fleet_scope(array $sites): array {
+	if ($sites === []) {
 		return ['1=1', []];
 	}
 
-	$ids = servcheck_fleet_scope_ids($site, servcheck_fleet_site_map());
+	$ids = servcheck_fleet_scope_ids($sites, servcheck_fleet_site_map());
 
-	return [$ids === [] ? '1=0' : 't.id IN (' . implode(',', $ids) . ')', []];
+	if ($ids === []) {
+		return ['1=0', []];
+	}
+
+	return ['t.id IN (' . servcheck_fleet_placeholders(cacti_sizeof($ids)) . ')', $ids];
 }
 
 /**
- * The Site picker options: All Sites, each Site holding a device that a
- * service check matches, and "No Site" when some checks match no such device.
+ * The Site filter options: "No Site", each Site holding a device that a
+ * service check matches, and any selected Site that still exists, so a
+ * selection can always be cleared. Selecting none means all Sites.
+ *
+ * @param int[] $selected The selected site ids.
  *
  * @return array<int, string>
  */
-function servcheck_fleet_site_options(): array {
-	static $options = null;
+function servcheck_fleet_site_options(array $selected = []): array {
+	static $cache = [];
 
-	if ($options !== null) {
-		return $options;
+	$key = servcheck_fleet_site_value($selected);
+
+	if (isset($cache[$key])) {
+		return $cache[$key];
 	}
 
-	$options = [-1 => __('All Sites', 'servcheck')];
 	$present = [];
-	$no_site = false;
 
-	foreach (servcheck_fleet_site_map() as $sites) {
-		$no_site = $no_site || $sites === [];
-
-		foreach ($sites as $site) {
-			$present[$site] = true;
+	foreach (servcheck_fleet_site_map() as $test_sites) {
+		foreach ($test_sites as $site) {
+			$present[$site] = $site;
 		}
 	}
 
+	foreach ($selected as $site) {
+		if ($site > 0) {
+			$present[$site] = $site;
+		}
+	}
+
+	$options = [0 => __('No Site', 'servcheck')];
+
 	if ($present !== []) {
-		$rows = db_fetch_assoc('SELECT id, name
+		$ids  = array_values($present);
+		$rows = db_fetch_assoc_prepared('SELECT id, name
 			FROM sites
-			WHERE id IN (' . implode(',', array_map('intval', array_keys($present))) . ')
-			ORDER BY name');
+			WHERE id IN (' . servcheck_fleet_placeholders(cacti_sizeof($ids)) . ')
+			ORDER BY name',
+			$ids);
 
 		foreach ((is_array($rows) ? $rows : []) as $row) {
 			$options[(int) $row['id']] = (string) $row['name'];
 		}
 	}
 
-	if ($no_site) {
-		$options[0] = __('No Site', 'servcheck');
-	}
+	$cache[$key] = $options;
 
 	return $options;
 }
 
 /**
- * Resolve the Site the dashboard is scoped to. A requested Site the picker
- * offers wins; otherwise the remembered Site is used while the picker still
- * offers it, and All Sites when it does not, so the picker always shows the
- * scope the cards are drawn for.
+ * Resolve the Sites the dashboard is scoped to. A requested 'site' (a comma
+ * separated list of site ids, -1 for all) wins; otherwise the remembered Sites
+ * are used. Sites that no longer exist are dropped, so the filter always shows
+ * the scope the cards are drawn for.
  *
- * @param bool $remember Whether a requested Site becomes the remembered one.
+ * @param bool $remember Whether requested Sites become the remembered ones.
  *                       Only the page does this: a card refresh or layout save
- *                       still in flight after the user picks another Site must
- *                       not put the old Site back.
+ *                       still in flight after the user picks other Sites must
+ *                       not put the old Sites back.
  *
- * @return int The site id, 0 for checks without a Site, or -1 for all.
+ * @return int[] The site ids (0 for checks without a Site); empty for all.
  */
-function servcheck_fleet_resolve_site(bool $remember = true): int {
-	$options = servcheck_fleet_site_options();
-
+function servcheck_fleet_resolve_site(bool $remember = true): array {
 	if (isset_request_var('site')) {
-		$candidate = (string) get_nfilter_request_var('site');
+		$sites = servcheck_fleet_site_list(get_filter_request_var('site', FILTER_VALIDATE_IS_NUMERIC_LIST));
+		$sites = array_values(array_intersect($sites, array_keys(servcheck_fleet_site_options($sites))));
+		$value = servcheck_fleet_site_value($sites);
 
-		if (preg_match('/^-?[0-9]+$/', $candidate) && array_key_exists((int) $candidate, $options)) {
-			if ($remember && (int) read_user_setting('servcheck_dash_site', -1) !== (int) $candidate) {
-				set_user_setting('servcheck_dash_site', (int) $candidate);
-			}
-
-			return (int) $candidate;
+		if ($remember && (string) read_user_setting('servcheck_dash_site', '-1') !== $value) {
+			set_user_setting('servcheck_dash_site', $value);
 		}
+
+		return $sites;
 	}
 
-	$stored = (int) read_user_setting('servcheck_dash_site', -1);
+	$sites = servcheck_fleet_site_list(read_user_setting('servcheck_dash_site', '-1'));
 
-	return array_key_exists($stored, $options) ? $stored : -1;
+	return array_values(array_intersect($sites, array_keys(servcheck_fleet_site_options($sites))));
 }
 
 /**
@@ -503,12 +574,19 @@ function servcheck_fleet_gauge_fill(float $pct): float {
 
 /**
  * Resolve the timespan the log-based cards cover from Cacti's graph timespan
- * session (a preset or a custom From/To range).
+ * session (a preset or a custom From/To range). A seed replaces it for the
+ * rest of the request, for callers without a browser session (Intropage).
+ *
+ * @param array|null $seed A window to use instead of the session timespan.
  *
  * @return array{begin: int, end: int, custom: bool, preset: int}
  */
-function servcheck_fleet_window(): array {
+function servcheck_fleet_window(?array $seed = null): array {
 	static $window = null;
+
+	if ($seed !== null) {
+		$window = $seed;
+	}
 
 	if ($window !== null) {
 		return $window;
@@ -647,15 +725,17 @@ function servcheck_fleet_nice_scale(float $max): float {
 /**
  * The scoped service checks with their dashboard state. Memoized per Site.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return array<int, array> Keyed by service check id.
  */
-function servcheck_fleet_tests(int $site): array {
+function servcheck_fleet_tests(array $sites): array {
 	static $cache = [];
 
-	if (!array_key_exists($site, $cache)) {
-		[$where, $params] = servcheck_fleet_scope($site);
+	$key = servcheck_fleet_site_value($sites);
+
+	if (!array_key_exists($key, $cache)) {
+		[$where, $params] = servcheck_fleet_scope($sites);
 
 		$rows = db_fetch_assoc_prepared("SELECT t.id, t.name, t.type, t.enabled, t.notify, t.notify_list,
 			t.notify_accounts, t.notify_extra, t.poller_id, t.hostname, t.checkcert, t.last_check,
@@ -666,29 +746,29 @@ function servcheck_fleet_tests(int $site): array {
 			ORDER BY t.name",
 			$params);
 
-		$cache[$site] = [];
+		$cache[$key] = [];
 
 		foreach ((is_array($rows) ? $rows : []) as $row) {
 			$row['state'] = servcheck_fleet_state($row);
 
-			$cache[$site][(int) $row['id']] = $row;
+			$cache[$key][(int) $row['id']] = $row;
 		}
 	}
 
-	return $cache[$site];
+	return $cache[$key];
 }
 
 /**
  * Count the scoped service checks per state.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return array<string, int> Keyed like servcheck_fleet_state_labels().
  */
-function servcheck_fleet_state_counts(int $site): array {
+function servcheck_fleet_state_counts(array $sites): array {
 	$counts = array_fill_keys(array_keys(servcheck_fleet_state_labels()), 0);
 
-	foreach (servcheck_fleet_tests($site) as $test) {
+	foreach (servcheck_fleet_tests($sites) as $test) {
 		$counts[$test['state']]++;
 	}
 
@@ -699,14 +779,14 @@ function servcheck_fleet_state_counts(int $site): array {
  * The log condition and bound values for a time range over the scoped checks,
  * joining the log (alias l) to its check (alias t).
  *
- * @param int $site  The Site scope.
+ * @param int[] $sites The Site scope.
  * @param int $begin The range start (Unix seconds, inclusive).
  * @param int $end   The range end (Unix seconds, exclusive).
  *
  * @return array{0: string, 1: array}
  */
-function servcheck_fleet_log_scope(int $site, int $begin, int $end): array {
-	[$where, $params] = servcheck_fleet_scope($site);
+function servcheck_fleet_log_scope(array $sites, int $begin, int $end): array {
+	[$where, $params] = servcheck_fleet_scope($sites);
 
 	return ["l.last_check >= ? AND l.last_check < ? AND $where", array_merge([date('Y-m-d H:i:s', $begin), date('Y-m-d H:i:s', $end)], $params)];
 }
@@ -714,19 +794,19 @@ function servcheck_fleet_log_scope(int $site, int $begin, int $end): array {
 /**
  * Per-check run totals and response times over a time range. Memoized.
  *
- * @param int $site  The Site scope.
+ * @param int[] $sites The Site scope.
  * @param int $begin The range start.
  * @param int $end   The range end.
  *
  * @return array<int, array> Keyed by service check id: ok, bad, runs, avg, min, max.
  */
-function servcheck_fleet_log_totals(int $site, int $begin, int $end): array {
+function servcheck_fleet_log_totals(array $sites, int $begin, int $end): array {
 	static $cache = [];
 
-	$key = $site . '|' . $begin . '|' . $end;
+	$key = servcheck_fleet_site_value($sites) . '|' . $begin . '|' . $end;
 
 	if (!array_key_exists($key, $cache)) {
-		[$where, $params] = servcheck_fleet_log_scope($site, $begin, $end);
+		[$where, $params] = servcheck_fleet_log_scope($sites, $begin, $end);
 
 		$rows = db_fetch_assoc_prepared("SELECT l.test_id, SUM(l.result = 'ok') AS ok, SUM(l.result = 'error') AS bad,
 			COUNT(*) AS runs, AVG(l.duration) AS avg, MIN(l.duration) AS min, MAX(l.duration) AS max
@@ -750,16 +830,16 @@ function servcheck_fleet_log_totals(int $site, int $begin, int $end): array {
 /**
  * Successful and failed runs summed over every scoped check in a time range.
  *
- * @param int $site  The Site scope.
+ * @param int[] $sites The Site scope.
  * @param int $begin The range start.
  * @param int $end   The range end.
  *
  * @return array{ok: int, bad: int}
  */
-function servcheck_fleet_run_totals(int $site, int $begin, int $end): array {
+function servcheck_fleet_run_totals(array $sites, int $begin, int $end): array {
 	$totals = ['ok' => 0, 'bad' => 0];
 
-	foreach (servcheck_fleet_log_totals($site, $begin, $end) as $row) {
+	foreach (servcheck_fleet_log_totals($sites, $begin, $end) as $row) {
 		$totals['ok']  += (int) $row['ok'];
 		$totals['bad'] += (int) $row['bad'];
 	}
@@ -783,14 +863,14 @@ function servcheck_fleet_availability(int $ok, int $bad): ?float {
  * Bucketed run figures over the timespan, for every scoped check together or
  * per check.
  *
- * @param int   $site     The Site scope.
+ * @param int[] $sites    The Site scope.
  * @param array $window   A servcheck_fleet_window() value.
  * @param int[] $test_ids Limit to and group by these checks; [] for all, together.
  *
  * @return array Rows with test_id (when grouped), bucket, bad and avg.
  */
-function servcheck_fleet_buckets(int $site, array $window, array $test_ids = []): array {
-	[$where, $params] = servcheck_fleet_log_scope($site, $window['begin'], $window['end']);
+function servcheck_fleet_buckets(array $sites, array $window, array $test_ids = []): array {
+	[$where, $params] = servcheck_fleet_log_scope($sites, $window['begin'], $window['end']);
 
 	$group  = 'bucket';
 	$select = '';
@@ -818,29 +898,31 @@ function servcheck_fleet_buckets(int $site, array $window, array $test_ids = [])
  * certificates, from the runs still in the log. Memoized per Site, as both the
  * card and its header accent need it.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return array<int, int> Expiry time (Unix seconds) keyed by service check id.
  */
-function servcheck_fleet_cert_expiry(int $site): array {
+function servcheck_fleet_cert_expiry(array $sites): array {
 	static $cache = [];
 
-	if (array_key_exists($site, $cache)) {
-		return $cache[$site];
+	$key = servcheck_fleet_site_value($sites);
+
+	if (array_key_exists($key, $cache)) {
+		return $cache[$key];
 	}
 
 	$ids = [];
 
-	foreach (servcheck_fleet_tests($site) as $id => $test) {
+	foreach (servcheck_fleet_tests($sites) as $id => $test) {
 		if ($test['enabled'] === 'on' && $test['checkcert'] === 'on') {
 			$ids[] = (int) $id;
 		}
 	}
 
-	$cache[$site] = [];
+	$cache[$key] = [];
 
 	if ($ids === []) {
-		return $cache[$site];
+		return $cache[$key];
 	}
 
 	$retention = servcheck_fleet_retention();
@@ -860,10 +942,10 @@ function servcheck_fleet_cert_expiry(int $site): array {
 		[date('Y-m-d H:i:s', $retention > 0 ? time() - $retention * 86400 : 0)]);
 
 	foreach ((is_array($rows) ? $rows : []) as $row) {
-		$cache[$site][(int) $row['test_id']] = (int) $row['expires'];
+		$cache[$key][(int) $row['test_id']] = (int) $row['expires'];
 	}
 
-	return $cache[$site];
+	return $cache[$key];
 }
 
 /**
@@ -876,45 +958,56 @@ function servcheck_fleet_retention(): int {
 }
 
 /**
- * The dashboard's card registry, in default order. The poller card appears
- * only when the scoped checks run on more than one data collector, and the
- * duration card only when a scoped check has a duration trigger.
- *
- * @param int $site The Site scope.
+ * Every dashboard card in its default order: title, column span (out of 8)
+ * and whether the card clips with a "show more" control.
  *
  * @return array<string, array{title: string, span: int, expandable: bool}>
  */
-function servcheck_fleet_card_meta(int $site): array {
-	$tests    = servcheck_fleet_tests($site);
+function servcheck_fleet_card_catalog(): array {
+	return [
+		'health'       => ['title' => __('Service Health', 'servcheck'),              'span' => 4, 'expandable' => false],
+		'availability' => ['title' => __('Availability', 'servcheck'),                'span' => 2, 'expandable' => false],
+		'certs'        => ['title' => __('Certificate Expiry', 'servcheck'),          'span' => 2, 'expandable' => true],
+		'grid'         => ['title' => __('Status Grid', 'servcheck'),                 'span' => 8, 'expandable' => true],
+		'protocols'    => ['title' => __('Results by Protocol', 'servcheck'),         'span' => 4, 'expandable' => true],
+		'mix'          => ['title' => __('Protocol Mix', 'servcheck'),                'span' => 2, 'expandable' => false],
+		'alerting'     => ['title' => __('Alert Coverage', 'servcheck'),              'span' => 2, 'expandable' => false],
+		'failures'     => ['title' => __('Failed Runs', 'servcheck'),                 'span' => 4, 'expandable' => false],
+		'latency'      => ['title' => __('Response Time by Protocol', 'servcheck'),   'span' => 4, 'expandable' => true],
+		'slowest'      => ['title' => __('Slowest Checks', 'servcheck'),              'span' => 4, 'expandable' => false],
+		'triggers'     => ['title' => __('Closest to Duration Trigger', 'servcheck'), 'span' => 4, 'expandable' => true],
+		'offenders'    => ['title' => __('Top Offenders', 'servcheck'),               'span' => 8, 'expandable' => true],
+		'pollers'      => ['title' => __('Checks by Data Collector', 'servcheck'),    'span' => 4, 'expandable' => true],
+	];
+}
+
+/**
+ * The dashboard's card registry for a Site scope, in default order. The poller
+ * card appears only when the scoped checks run on more than one data
+ * collector, and the duration card only when a scoped check has a duration
+ * trigger.
+ *
+ * @param int[] $sites The Site scope.
+ *
+ * @return array<string, array{title: string, span: int, expandable: bool}>
+ */
+function servcheck_fleet_card_meta(array $sites): array {
 	$pollers  = [];
 	$triggers = false;
 
-	foreach ($tests as $test) {
+	foreach (servcheck_fleet_tests($sites) as $test) {
 		$pollers[(int) $test['poller_id']] = true;
 		$triggers = $triggers || ($test['enabled'] === 'on' && (float) $test['duration_trigger'] > 0);
 	}
 
-	$meta = [
-		'health'       => ['title' => __('Service Health', 'servcheck'),          'span' => 4, 'expandable' => false],
-		'availability' => ['title' => __('Availability', 'servcheck'),            'span' => 2, 'expandable' => false],
-		'certs'        => ['title' => __('Certificate Expiry', 'servcheck'),      'span' => 2, 'expandable' => true],
-		'grid'         => ['title' => __('Status Grid', 'servcheck'),             'span' => 8, 'expandable' => true],
-		'protocols'    => ['title' => __('Results by Protocol', 'servcheck'),     'span' => 4, 'expandable' => true],
-		'mix'          => ['title' => __('Protocol Mix', 'servcheck'),            'span' => 2, 'expandable' => false],
-		'alerting'     => ['title' => __('Alert Coverage', 'servcheck'),          'span' => 2, 'expandable' => false],
-		'failures'     => ['title' => __('Failed Runs', 'servcheck'),             'span' => 4, 'expandable' => false],
-		'latency'      => ['title' => __('Response Time by Protocol', 'servcheck'), 'span' => 4, 'expandable' => true],
-		'slowest'      => ['title' => __('Slowest Checks', 'servcheck'),          'span' => 4, 'expandable' => false],
-	];
+	$meta = servcheck_fleet_card_catalog();
 
-	if ($triggers) {
-		$meta['triggers'] = ['title' => __('Closest to Duration Trigger', 'servcheck'), 'span' => 4, 'expandable' => true];
+	if (!$triggers) {
+		unset($meta['triggers']);
 	}
 
-	$meta['offenders'] = ['title' => __('Top Offenders', 'servcheck'), 'span' => 8, 'expandable' => true];
-
-	if (cacti_sizeof($pollers) > 1) {
-		$meta['pollers'] = ['title' => __('Checks by Data Collector', 'servcheck'), 'span' => 4, 'expandable' => true];
+	if (cacti_sizeof($pollers) < 2) {
+		unset($meta['pollers']);
 	}
 
 	return $meta;
@@ -923,12 +1016,12 @@ function servcheck_fleet_card_meta(int $site): array {
 /**
  * Service Health: the share of tested checks that are OK and a tile per state.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_health(int $site): string {
-	$counts = servcheck_fleet_state_counts($site);
+function servcheck_fleet_body_health(array $sites): string {
+	$counts = servcheck_fleet_state_counts($sites);
 	$total  = array_sum($counts);
 
 	if ($total === 0) {
@@ -957,13 +1050,13 @@ function servcheck_fleet_body_health(int $site): string {
  * Availability: successful runs out of all runs over the timespan on a gauge
  * spanning 90-100%, and the failed runs compared with the previous timespan.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_availability(int $site): string {
+function servcheck_fleet_body_availability(array $sites): string {
 	$window  = servcheck_fleet_window();
-	$current = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+	$current = servcheck_fleet_run_totals($sites, $window['begin'], $window['end']);
 	$pct     = servcheck_fleet_availability($current['ok'], $current['bad']);
 
 	if ($pct === null) {
@@ -973,19 +1066,19 @@ function servcheck_fleet_body_availability(int $site): string {
 	return servcheck_dash_gauge(servcheck_fleet_gauge_fill($pct), servcheck_dash_pct($pct),
 			__('%s runs', number_format_i18n($current['ok'] + $current['bad'], 0), 'servcheck'),
 			servcheck_fleet_availability_severity($pct), [90, 99])
-		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($site, $window, $current['bad']), false);
+		. servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($sites, $window, $current['bad']), false);
 }
 
 /**
  * Certificate Expiry: the checks verifying certificates per expiry bucket and
  * those expiring within 30 days.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_certs(int $site): string {
-	$expiry = servcheck_fleet_cert_expiry($site);
+function servcheck_fleet_body_certs(array $sites): string {
+	$expiry = servcheck_fleet_cert_expiry($sites);
 
 	if ($expiry === []) {
 		return servcheck_dash_empty(__('No enabled check has recorded a certificate.', 'servcheck'));
@@ -1000,7 +1093,7 @@ function servcheck_fleet_body_certs(int $site): string {
 		'later'   => [__('90 days or more', 'servcheck'), 'up'],
 	];
 	$counts  = array_fill_keys(array_keys($labels), 0);
-	$tests   = servcheck_fleet_tests($site);
+	$tests   = servcheck_fleet_tests($sites);
 	$soonest = [];
 
 	foreach ($expiry as $id => $expires) {
@@ -1041,12 +1134,12 @@ function servcheck_fleet_body_certs(int $site): string {
 /**
  * Status Grid: one tile per check, worst state first, linked to its history.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_grid(int $site): string {
-	$tests = servcheck_fleet_tests($site);
+function servcheck_fleet_body_grid(array $sites): string {
+	$tests = servcheck_fleet_tests($sites);
 
 	if ($tests === []) {
 		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
@@ -1086,14 +1179,14 @@ function servcheck_fleet_body_grid(int $site): string {
 /**
  * Group the scoped checks by protocol family, largest family first.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return array<string, array> Each family's checks keyed by id.
  */
-function servcheck_fleet_by_family(int $site): array {
+function servcheck_fleet_by_family(array $sites): array {
 	$families = [];
 
-	foreach (servcheck_fleet_tests($site) as $id => $test) {
+	foreach (servcheck_fleet_tests($sites) as $id => $test) {
 		$families[servcheck_fleet_family((string) $test['type'])][$id] = $test;
 	}
 
@@ -1107,12 +1200,12 @@ function servcheck_fleet_by_family(int $site): array {
 /**
  * Results by Protocol: a stacked bar of the check states of each family.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_protocols(int $site): string {
-	$families = servcheck_fleet_by_family($site);
+function servcheck_fleet_body_protocols(array $sites): string {
+	$families = servcheck_fleet_by_family($sites);
 
 	if ($families === []) {
 		return servcheck_dash_empty(__('No service checks in this scope.', 'servcheck'));
@@ -1144,15 +1237,15 @@ function servcheck_fleet_body_protocols(int $site): string {
 /**
  * Protocol Mix: the share of checks per protocol family.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_mix(int $site): string {
+function servcheck_fleet_body_mix(array $sites): string {
 	$segments = [];
 	$total    = 0;
 
-	foreach (servcheck_fleet_by_family($site) as $family => $tests) {
+	foreach (servcheck_fleet_by_family($sites) as $family => $tests) {
 		$segments[] = ['count' => cacti_sizeof($tests), 'label' => servcheck_fleet_family_label($family)];
 		$total     += cacti_sizeof($tests);
 	}
@@ -1175,15 +1268,15 @@ function servcheck_fleet_body_mix(int $site): string {
 /**
  * Alert Coverage: the share of enabled checks that notify someone on failure.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_alerting(int $site): string {
+function servcheck_fleet_body_alerting(array $sites): string {
 	$counts     = ['notifies' => 0, 'no_recipients' => 0, 'off' => 0];
 	$recipients = servcheck_fleet_recipients();
 
-	foreach (servcheck_fleet_tests($site) as $test) {
+	foreach (servcheck_fleet_tests($sites) as $test) {
 		if ($test['enabled'] === 'on') {
 			$counts[servcheck_fleet_alerting($test, $recipients)]++;
 		}
@@ -1227,18 +1320,18 @@ function servcheck_fleet_previous_logged(array $window, int $retention, int $now
  * The change in failed runs since the previous timespan, or null when the
  * previous timespan is not fully logged or had no failures to compare with.
  *
- * @param int   $site    The Site scope.
+ * @param int[] $sites   The Site scope.
  * @param array $window  A servcheck_fleet_window() value.
  * @param int   $current The failed runs in the timespan.
  *
  * @return float|null
  */
-function servcheck_fleet_failure_delta(int $site, array $window, int $current): ?float {
+function servcheck_fleet_failure_delta(array $sites, array $window, int $current): ?float {
 	if (!servcheck_fleet_previous_logged($window, servcheck_fleet_retention(), time())) {
 		return null;
 	}
 
-	$previous = servcheck_fleet_run_totals($site, 2 * $window['begin'] - $window['end'], $window['begin']);
+	$previous = servcheck_fleet_run_totals($sites, 2 * $window['begin'] - $window['end'], $window['begin']);
 
 	return servcheck_dash_delta($current, $previous['bad']);
 }
@@ -1247,21 +1340,21 @@ function servcheck_fleet_failure_delta(int $site, array $window, int $current): 
  * Failed Runs: failed runs per time bucket over the timespan, with the total
  * compared with the previous timespan.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_failures(int $site): string {
+function servcheck_fleet_body_failures(array $sites): string {
 	$window  = servcheck_fleet_window();
-	$current = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+	$current = servcheck_fleet_run_totals($sites, $window['begin'], $window['end']);
 
 	if ($current['ok'] + $current['bad'] === 0) {
 		return servcheck_dash_empty(__('No runs were logged in this timespan.', 'servcheck'));
 	}
 
-	$series = servcheck_fleet_series(servcheck_fleet_buckets($site, $window), 'bad', 0, servcheck_fleet_bucket_count($window));
+	$series = servcheck_fleet_series(servcheck_fleet_buckets($sites, $window), 'bad', 0, servcheck_fleet_bucket_count($window));
 
-	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($site, $window, $current['bad']), false)
+	return servcheck_dash_stat(number_format_i18n($current['bad'], 0), __('Failed runs', 'servcheck'), servcheck_fleet_failure_delta($sites, $window, $current['bad']), false)
 		. servcheck_dash_columns($series, __('Failed runs per %s', servcheck_fleet_bucket_label($window), 'servcheck'), $current['bad'] > 0 ? 'down' : 'up')
 		. '<p class="servcheckDashNote">' . __esc('Each column is %s; oldest on the left.', servcheck_fleet_bucket_label($window), 'servcheck') . '</p>';
 }
@@ -1292,14 +1385,14 @@ function servcheck_fleet_bucket_label(array $window): string {
  * Response Time by Protocol: the spread of each check's average response time
  * over the timespan, as one box plot per protocol family.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_latency(int $site): string {
+function servcheck_fleet_body_latency(array $sites): string {
 	$window = servcheck_fleet_window();
-	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
-	$tests  = servcheck_fleet_tests($site);
+	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
+	$tests  = servcheck_fleet_tests($sites);
 	$groups = [];
 
 	foreach ($totals as $id => $row) {
@@ -1340,14 +1433,14 @@ function servcheck_fleet_body_latency(int $site): string {
  * Slowest Checks: the average response time trend of the five checks with the
  * highest average over the timespan.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_slowest(int $site): string {
+function servcheck_fleet_body_slowest(array $sites): string {
 	$window = servcheck_fleet_window();
-	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
-	$tests  = servcheck_fleet_tests($site);
+	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
+	$tests  = servcheck_fleet_tests($sites);
 
 	uasort($totals, function (array $a, array $b): int {
 		return (float) $b['avg'] <=> (float) $a['avg'];
@@ -1363,7 +1456,7 @@ function servcheck_fleet_body_slowest(int $site): string {
 
 	$per_test = [];
 
-	foreach (servcheck_fleet_buckets($site, $window, $top) as $row) {
+	foreach (servcheck_fleet_buckets($sites, $window, $top) as $row) {
 		$per_test[(int) $row['test_id']][] = $row;
 	}
 
@@ -1385,16 +1478,16 @@ function servcheck_fleet_body_slowest(int $site): string {
  * Closest to Duration Trigger: the response time range of the checks with a
  * duration trigger, nearest the trigger first, with the trigger marked.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_triggers(int $site): string {
+function servcheck_fleet_body_triggers(array $sites): string {
 	$window = servcheck_fleet_window();
-	$totals = servcheck_fleet_log_totals($site, $window['begin'], $window['end']);
+	$totals = servcheck_fleet_log_totals($sites, $window['begin'], $window['end']);
 	$rows   = [];
 
-	foreach (servcheck_fleet_tests($site) as $id => $test) {
+	foreach (servcheck_fleet_tests($sites) as $id => $test) {
 		$trigger = (float) $test['duration_trigger'];
 
 		if ($test['enabled'] === 'on' && $trigger > 0 && isset($totals[$id]) && is_numeric($totals[$id]['max'])) {
@@ -1429,13 +1522,13 @@ function servcheck_fleet_body_triggers(int $site): string {
  * Top Offenders: the checks with failed runs in the timespan, most failures
  * first, with each one's failed runs over time.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_offenders(int $site): string {
+function servcheck_fleet_body_offenders(array $sites): string {
 	$window = servcheck_fleet_window();
-	$totals = array_filter(servcheck_fleet_log_totals($site, $window['begin'], $window['end']), function (array $row): bool {
+	$totals = array_filter(servcheck_fleet_log_totals($sites, $window['begin'], $window['end']), function (array $row): bool {
 		return (int) $row['bad'] > 0;
 	});
 
@@ -1448,11 +1541,11 @@ function servcheck_fleet_body_offenders(int $site): string {
 	});
 
 	$totals   = array_slice($totals, 0, 25, true);
-	$tests    = servcheck_fleet_tests($site);
+	$tests    = servcheck_fleet_tests($sites);
 	$labels   = servcheck_fleet_state_labels();
 	$per_test = [];
 
-	foreach (servcheck_fleet_buckets($site, $window, array_keys($totals)) as $row) {
+	foreach (servcheck_fleet_buckets($sites, $window, array_keys($totals)) as $row) {
 		$per_test[(int) $row['test_id']][] = $row;
 	}
 
@@ -1487,15 +1580,15 @@ function servcheck_fleet_body_offenders(int $site): string {
 /**
  * Checks by Data Collector: the scoped checks and failing checks per poller.
  *
- * @param int $site The Site scope.
+ * @param int[] $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_body_pollers(int $site): string {
+function servcheck_fleet_body_pollers(array $sites): string {
 	$names  = array_column((array) db_fetch_assoc('SELECT id, name FROM poller'), 'name', 'id');
 	$counts = [];
 
-	foreach (servcheck_fleet_tests($site) as $test) {
+	foreach (servcheck_fleet_tests($sites) as $test) {
 		$poller = (int) $test['poller_id'];
 		$counts[$poller] ??= ['total' => 0, 'failing' => 0];
 		$counts[$poller]['total']++;
@@ -1562,11 +1655,11 @@ function servcheck_fleet_card_hint(string $key): string {
  * Render the body of a dashboard card.
  *
  * @param string $key  The card identifier.
- * @param int    $site The Site scope.
+ * @param int[]  $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_card_body(string $key, int $site): string {
+function servcheck_fleet_card_body(string $key, array $sites): string {
 	$bodies = [
 		'health'       => 'servcheck_fleet_body_health',
 		'availability' => 'servcheck_fleet_body_availability',
@@ -1583,34 +1676,34 @@ function servcheck_fleet_card_body(string $key, int $site): string {
 		'pollers'      => 'servcheck_fleet_body_pollers',
 	];
 
-	return isset($bodies[$key]) ? $bodies[$key]($site) : '';
+	return isset($bodies[$key]) ? $bodies[$key]($sites) : '';
 }
 
 /**
  * The header severity accent of a card.
  *
  * @param string $key  The card identifier.
- * @param int    $site The Site scope.
+ * @param int[]  $sites The Site scope.
  *
  * @return string
  */
-function servcheck_fleet_card_state(string $key, int $site): string {
+function servcheck_fleet_card_state(string $key, array $sites): string {
 	switch ($key) {
 		case 'health':
 		case 'grid':
 		case 'protocols':
-			$counts = servcheck_fleet_state_counts($site);
+			$counts = servcheck_fleet_state_counts($sites);
 
 			return $counts['error'] > 0 ? 'down' : (($counts['failing'] + $counts['warning'] + $counts['duration']) > 0 ? 'warn' : ($counts['ok'] > 0 ? 'up' : ''));
 		case 'availability':
 			$window = servcheck_fleet_window();
-			$totals = servcheck_fleet_run_totals($site, $window['begin'], $window['end']);
+			$totals = servcheck_fleet_run_totals($sites, $window['begin'], $window['end']);
 
 			return servcheck_fleet_availability_severity(servcheck_fleet_availability($totals['ok'], $totals['bad']));
 		case 'certs':
 			$worst = '';
 
-			foreach (servcheck_fleet_cert_expiry($site) as $expires) {
+			foreach (servcheck_fleet_cert_expiry($sites) as $expires) {
 				$bucket = servcheck_fleet_cert_bucket($expires, time());
 
 				if ($bucket === 'expired' || $bucket === 'd7') {
@@ -1628,7 +1721,7 @@ function servcheck_fleet_card_state(string $key, int $site): string {
 				return 'warn';
 			}
 
-			foreach (servcheck_fleet_tests($site) as $test) {
+			foreach (servcheck_fleet_tests($sites) as $test) {
 				if ($test['enabled'] === 'on' && servcheck_fleet_alerting($test, $recipients) === 'no_recipients') {
 					return 'warn';
 				}
@@ -1644,20 +1737,20 @@ function servcheck_fleet_card_state(string $key, int $site): string {
  * Render a complete dashboard card.
  *
  * @param string $key      The card identifier.
- * @param int    $site     The Site scope.
+ * @param int[]  $sites    The Site scope.
  * @param bool   $expanded Whether the card opens expanded.
  *
  * @return string '' for an unknown key.
  */
-function servcheck_fleet_render_card(string $key, int $site, bool $expanded = false): string {
-	$meta = servcheck_fleet_card_meta($site);
+function servcheck_fleet_render_card(string $key, array $sites, bool $expanded = false): string {
+	$meta = servcheck_fleet_card_meta($sites);
 
 	if (!isset($meta[$key])) {
 		return '';
 	}
 
 	return servcheck_dash_card_chrome($key, $meta[$key]['title'], $meta[$key]['span'], $meta[$key]['expandable'], $expanded,
-		servcheck_fleet_card_state($key, $site), servcheck_fleet_card_hint($key), servcheck_fleet_card_body($key, $site));
+		servcheck_fleet_card_state($key, $sites), servcheck_fleet_card_hint($key), servcheck_fleet_card_body($key, $sites));
 }
 
 /**
@@ -1670,16 +1763,16 @@ function servcheck_fleet_card_ajax(): string {
 		return servcheck_dash_json(['error' => __('Invalid request. Please try again.', 'servcheck')]);
 	}
 
-	$site = servcheck_fleet_resolve_site(false);
-	$key  = isset_request_var('card') ? (string) get_nfilter_request_var('card') : '';
+	$sites = servcheck_fleet_resolve_site(false);
+	$key   = isset_request_var('card') ? (string) get_nfilter_request_var('card') : '';
 
-	if (!isset(servcheck_fleet_card_meta($site)[$key])) {
+	if (!isset(servcheck_fleet_card_meta($sites)[$key])) {
 		return servcheck_dash_json(['error' => __('Unknown card.', 'servcheck')]);
 	}
 
 	$expanded = isset_request_var('expanded') && get_nfilter_request_var('expanded') === '1';
 
-	return servcheck_dash_json(['card' => $key, 'html' => servcheck_fleet_render_card($key, $site, $expanded)]);
+	return servcheck_dash_json(['card' => $key, 'html' => servcheck_fleet_render_card($key, $sites, $expanded)]);
 }
 
 /**
@@ -1713,27 +1806,28 @@ function servcheck_fleet_refresh_save(): string {
 function servcheck_fleet_dashboard(): void {
 	global $config;
 
-	$site      = servcheck_fleet_resolve_site();
+	$sites     = servcheck_fleet_resolve_site();
+	$scope     = servcheck_fleet_site_value($sites);
 	$window    = servcheck_fleet_window();
-	$meta      = servcheck_fleet_card_meta($site);
+	$meta      = servcheck_fleet_card_meta($sites);
 	$available = array_keys($meta);
 	$layout    = servcheck_dash_layout_normalize(json_decode((string) read_user_setting('servcheck_dash_layout', '', true), true), $available);
 	$absent    = array_values(array_diff($available, $layout['order']));
 	$refresh   = (int) read_user_setting('servcheck_dash_refresh', 0);
-	$reload    = 'servcheck_test.php?action=dashboard&site=' . $site;
+	$reload    = 'servcheck_test.php?action=dashboard&site=' . $scope;
 
 	servcheck_dash_print_css();
 	servcheck_dash_print_scripts();
 	servcheck_dash_print_refresh($refresh, $config['url_path'] . 'plugins/servcheck/' . $reload . '&header=false');
 
-	servcheck_dash_toolbar(['options' => servcheck_fleet_site_options(), 'selected' => $site], $window, $absent, $meta, $refresh);
+	servcheck_dash_toolbar(['options' => servcheck_fleet_site_options($sites), 'selected' => $sites], $window, $absent, $meta, $refresh);
 
 	print '<div id="servcheck_dashboard" class="ccGrid"'
-		. ' data-scope="' . $site . '"'
+		. ' data-scope="' . html_escape($scope) . '"'
 		. ' data-reload="' . html_escape($reload) . '">';
 
 	foreach ($layout['order'] as $key) {
-		print servcheck_fleet_render_card($key, $site, !empty($layout['expanded'][$key]));
+		print servcheck_fleet_render_card($key, $sites, !empty($layout['expanded'][$key]));
 	}
 
 	print '</div>';

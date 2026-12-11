@@ -92,10 +92,11 @@ Tests are managed under **Management > Service Checker**. The tabs on that page 
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 
 ## Dashboard
-The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of one
-Cacti Site, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device whose
-hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no device
-with a Site are listed under **No Site**.
+The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of the
+selected Cacti Sites, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device
+whose hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no
+device with a Site are listed under **No Site**. The **Site** filter takes several Sites (and **No Site**) at once;
+selecting none shows all Sites.
 
 - Cards marked **now** show the current state: Service Health, the Status Grid (one tile per check, linked to its
   log history), Results by Protocol, Protocol Mix, Alert Coverage (enabled checks that would notify someone),
@@ -107,9 +108,26 @@ with a Site are listed under **No Site**.
   allows (90 days by default; Never keeps every entry); the cards say so when the
   timespan goes further, and compare with the previous timespan only while the log still holds it.
 
-Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Site and the
+Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Sites and the
 auto-refresh interval are remembered per user. On Cacti releases that do not ship the Card API files, the plugin
 loads its bundled copies (`js/cards.js`, `css/cards.css` and `css/card-widgets.css`).
+
+## Intropage integration
+When the Intropage plugin is installed, every Dashboard card is registered as an Intropage panel with the panel id
+`servcheck_fleet_<card>` (for example `servcheck_fleet_health` or `servcheck_fleet_grid`). The panels register when
+servcheck is installed, re-sync on each poller run (a cheap no-op while nothing changed) and unregister when servcheck
+is uninstalled; nothing happens while Intropage is absent.
+
+- The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
+  panel permissions decide who sees them.
+- A panel shows the card's body without the card toolbar, and its alarm follows the card's header state (error red,
+  warning yellow, OK green, otherwise grey). The log-based cards cover the last day.
+- A card too large for a panel (a big Status Grid, for example) shows a short summary and a link to the Dashboard.
+- Closest to Duration Trigger and Checks by Data Collector show a "Not in use" notice when no check in the scope
+  needs them.
+- Each panel declares a `site` request variable (`string`, default `-1`): `-1` or empty means all Sites, `0` means
+  No Site, a positive value is a Cacti site id, and values combine as a comma separated list (for example `3,7,0`)
+  or an array of ids passed as `$panel['vars']['site']`.
 
 ## Graph template
 You can create graph for each test. How to and template is in templates directory. 

@@ -20,7 +20,7 @@
  * cloned from the MikroTik and APC UPS dashboard adapters. The CactiCards
  * controller owns drag/keyboard reorder, the per-card tools and the debounced
  * layout save; this adapter maps those hooks to servcheck_test.php's endpoints
- * and adds the Site picker, Cacti's timespan (a preset or a custom From/To
+ * and adds the multi-select Site filter, Cacti's timespan (a preset or a custom From/To
  * range), the auto-refresh interval and a manual refresh-all. */
 
 var servcheckDashPage = 'servcheck_test.php';
@@ -156,6 +156,53 @@ function servcheckDashBindSort(container, namespace) {
 		if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
 			event.preventDefault();
 			servcheckDashSortTable(this);
+		}
+	});
+}
+
+/* The value of a multi-select Site filter: the selected site ids in ascending
+ * order joined by ',', or -1 (all Sites) when none is selected. */
+function servcheckDashSiteValue(filter) {
+	var values = ($(filter).val() || []).map(function(value) {
+		return Number.parseInt(value, 10);
+	}).filter(function(value) {
+		return !Number.isNaN(value);
+	}).sort(function(a, b) {
+		return a - b;
+	});
+
+	return values.length ? values.join(',') : '-1';
+}
+
+/* Wire the multi-select Site filter (select#site.servcheckSiteFilter): enhance
+ * it with jQuery UI MultiSelect when Cacti ships it (else it stays a native
+ * multiple select) and, once the selection is closed or changed, reload the
+ * dashboard for the selected Sites. */
+function servcheckDashSiteFilter(grid) {
+	$('select.servcheckSiteFilter').each(function() {
+		var filter = $(this);
+
+		function apply() {
+			var site = servcheckDashSiteValue(filter);
+
+			if (site !== String($(grid).data('scope')) && filter.data('url')) {
+				servcheckDashLoad(filter.data('url') + encodeURIComponent(site));
+			}
+		}
+
+		if (typeof $.fn.multiselect === 'function') {
+			filter.multiselect({
+				noneSelectedText: filter.data('noneText'),
+				selectedText: filter.data('selectedText'),
+				checkAllText: filter.data('checkAllText'),
+				uncheckAllText: filter.data('uncheckAllText'),
+				selectedList: 2,
+				header: true,
+				height: 'auto',
+				close: apply
+			});
+		} else {
+			filter.off('change.servcheck').on('change.servcheck', apply);
 		}
 	});
 }
@@ -305,14 +352,8 @@ function initServcheckDashboard() {
 			});
 		}
 
-		// The Site picker re-renders the dashboard for the chosen Site.
-		document.querySelectorAll('select.servcheckDashPicker').forEach(function(picker) {
-			$(picker).off('change.servcheck').on('change.servcheck', function() {
-				if (this.value !== '' && picker.dataset.url) {
-					servcheckDashLoad(picker.dataset.url + encodeURIComponent(this.value));
-				}
-			});
-		});
+		// The Site filter re-renders the dashboard for the selected Sites.
+		servcheckDashSiteFilter(grid);
 
 		// A timespan preset goes through Cacti's session timespan, shared with the
 		// graph pages. 'Custom' is only shown while a custom range is active.

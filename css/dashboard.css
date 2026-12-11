@@ -41,7 +41,7 @@
 	flex-wrap: wrap;
 }
 
-.servcheckDashPicker,
+.servcheckSiteFilter,
 .servcheckDashTimespan,
 .servcheckDashDate {
 	box-sizing: border-box;
@@ -51,6 +51,10 @@
 	background: color-mix(in srgb, currentColor 4%, transparent);
 	color: inherit;
 	font-size: 12px;
+}
+
+.servcheckSiteFilter {
+	min-width: 160px;
 }
 
 .servcheckDashRange {

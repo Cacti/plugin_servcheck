@@ -1114,10 +1114,12 @@ function servcheck_dash_print_refresh(int $seconds, string $page): void {
 }
 
 /**
- * Print the toolbar above the grid: the Site picker, the timespan presets and
- * custom From/To range, the add-card catalogue and the refresh controls.
+ * Print the toolbar above the grid: the multi-select Site filter, the timespan
+ * presets and custom From/To range, the add-card catalogue and the refresh
+ * controls.
  *
- * @param array    $site     The Site picker: options (value => label) and selected.
+ * @param array    $site     The Site filter: options (value => label) and the
+ *                           selected site ids (none for all Sites).
  * @param array    $window   The resolved timespan window (see servcheck_fleet_window()).
  * @param string[] $absent   Card keys not currently on the page.
  * @param array    $meta     The card registry (key => title, ...).
@@ -1130,11 +1132,20 @@ function servcheck_dash_toolbar(array $site, array $window, array $absent, array
 
 	print '<div class="ccToolbar servcheckDashToolbar">';
 
-	print '<label class="ccToolbarLabel" for="servcheck_dashboard_site">' . __esc('Site', 'servcheck') . '</label>';
-	print '<select id="servcheck_dashboard_site" class="servcheckDashPicker" data-url="servcheck_test.php?action=dashboard&amp;site=">';
+	print '<label class="ccToolbarLabel" for="site">' . __esc('Site', 'servcheck') . '</label>';
+
+	// a multiple select: none selected means all Sites; the adapter turns it
+	// into a jquery.multiselect widget when Cacti provides one
+	$selected = array_map('strval', is_array($site['selected']) ? $site['selected'] : [$site['selected']]);
+
+	print '<select id="site" class="servcheckSiteFilter" multiple data-url="servcheck_test.php?action=dashboard&amp;site="'
+		. ' data-none-text="' . __esc('All Sites', 'servcheck') . '"'
+		. ' data-selected-text="' . __esc('# Selected', 'servcheck') . '"'
+		. ' data-check-all-text="' . __esc('Check All', 'servcheck') . '"'
+		. ' data-uncheck-all-text="' . __esc('Uncheck All', 'servcheck') . '">';
 
 	foreach ($site['options'] as $value => $label) {
-		print '<option value="' . html_escape((string) $value) . '"' . ((string) $value === (string) $site['selected'] ? ' selected' : '') . '>' . html_escape($label) . '</option>';
+		print '<option value="' . html_escape((string) $value) . '"' . (in_array((string) $value, $selected, true) ? ' selected' : '') . '>' . html_escape($label) . '</option>';
 	}
 
 	print '</select>';

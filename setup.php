@@ -41,9 +41,9 @@ function plugin_servcheck_csp_nonce(): string {
 /**
  * Registers this plugin's Cacti hooks (navigation breadcrumbs, config
  * arrays, poller_bottom, data source replication, settings, page_head)
- * and its servcheck_*.php realm, then creates the plugin's database
- * tables. Invoked by the Cacti plugin framework when the plugin is
- * installed/enabled.
+ * and its servcheck_*.php realm, creates the plugin's database tables
+ * and registers the dashboard cards as Intropage panels. Invoked by the
+ * Cacti plugin framework when the plugin is installed/enabled.
  *
  * @return void
  */
@@ -64,11 +64,16 @@ function plugin_servcheck_install(): void {
 
 	// a fresh install already has the current schema and credential format
 	set_config_option('servcheck_upgrade_level', SERVCHECK_UPGRADE_LEVEL);
+
+	require_once(__DIR__ . '/includes/intropage.php');
+
+	servcheck_intropage_sync(true);
 }
 
 /**
- * Drops all of this plugin's database tables. Invoked by the Cacti
- * plugin framework when the plugin is uninstalled.
+ * Drops all of this plugin's database tables and withdraws its Intropage
+ * panels. Invoked by the Cacti plugin framework when the plugin is
+ * uninstalled.
  *
  * @return void
  */
@@ -81,6 +86,10 @@ function plugin_servcheck_uninstall(): void {
 	db_execute('DROP TABLE IF EXISTS plugin_servcheck_contacts');
 	db_execute('DROP TABLE IF EXISTS plugin_servcheck_ca');
 	db_execute('DROP TABLE IF EXISTS plugin_servcheck_credential');
+
+	require_once(__DIR__ . '/includes/intropage.php');
+
+	servcheck_intropage_unregister();
 }
 
 /**
@@ -214,8 +223,9 @@ function plugin_servcheck_setup_table(): void {
 
 /**
  * Launches a background poller_servcheck.php process to run the
- * configured service checks. Invoked by the Cacti plugin framework via
- * the 'poller_bottom' hook at the end of each poller cycle.
+ * configured service checks, then re-syncs the Intropage panel
+ * registrations (a no-op when unchanged). Invoked by the Cacti plugin
+ * framework via the 'poller_bottom' hook at the end of each poller cycle.
  *
  * @return void
  *
@@ -241,6 +251,10 @@ function plugin_servcheck_poller_bottom(): void {
 	$extra_args = ' -q ' . $config['base_path'] . '/plugins/servcheck/poller_servcheck.php';
 
 	exec_background($command_string, $extra_args);
+
+	require_once(__DIR__ . '/includes/intropage.php');
+
+	servcheck_intropage_sync();
 }
 
 /**

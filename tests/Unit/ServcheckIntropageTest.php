@@ -1,0 +1,360 @@
+<?php
+/*
+ +-------------------------------------------------------------------------+
+ | Copyright (C) 2004-2026 The Cacti Group                                 |
+ |                                                                         |
+ | This program is free software; you can redistribute it and/or           |
+ | modify it under the terms of the GNU General Public License             |
+ | as published by the Free Software Foundation; either version 2          |
+ | of the License, or (at your option) any later version.                  |
+ |                                                                         |
+ | This program is distributed in the hope that it will be useful,         |
+ | but WITHOUT ANY WARRANTY; without even the implied warranty of          |
+ | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the           |
+ | GNU General Public License for more details.                            |
+ +-------------------------------------------------------------------------+
+ | Cacti: The Complete RRDtool-based Graphing Solution                     |
+ +-------------------------------------------------------------------------+
+ | This code is designed, written, and maintained by the Cacti Group. See  |
+ | about.php and/or the AUTHORS file for specific developer information.   |
+ +-------------------------------------------------------------------------+
+ | http://www.cacti.net/                                                   |
+ +-------------------------------------------------------------------------+
+*/
+
+/*
+ * Unit coverage for the Intropage panel registration (includes/intropage.php).
+ * The dashboard memoizes its queries per Site scope for the request, so each
+ * rendering test uses a Site scope of its own.
+ */
+
+if (!function_exists('save_panel_result')) {
+	function save_panel_result(array $panel, int $user_id = 0): void {
+		$GLOBALS['__test_panel_results'][] = ['panel' => $panel, 'user_id' => $user_id];
+	}
+}
+
+/**
+ * Stub Intropage's registration API. Declared on first use rather than when
+ * the file loads, so the "Intropage absent" cases run first.
+ *
+ * @return void
+ */
+function servcheck_intropage_test_stub_api(): void {
+	if (!function_exists('intropage_register_panel')) {
+		function intropage_register_panel(array $panel) {
+			$GLOBALS['__test_intropage']['registered'][] = $panel['panel_id'];
+
+			return in_array($panel['panel_id'], $GLOBALS['__test_intropage']['reject'] ?? [], true) ? ['rejected'] : true;
+		}
+
+		function intropage_get_panel_registrations(string $plugin = ''): array {
+			return $GLOBALS['__test_intropage']['existing'] ?? [];
+		}
+
+		function intropage_unregister_panel(string $panel_id): bool {
+			$GLOBALS['__test_intropage']['unregistered'][] = $panel_id;
+
+			return true;
+		}
+
+		function intropage_unregister_plugin_panels(string $plugin): int {
+			$GLOBALS['__test_intropage']['plugin_unregistered'][] = $plugin;
+
+			return 0;
+		}
+	}
+}
+
+/**
+ * A plugin_servcheck_test row for the stub database.
+ *
+ * @param int    $id     The check id.
+ * @param string $name   The check name.
+ * @param string $result The last result.
+ *
+ * @return array
+ */
+function servcheck_intropage_test_check(int $id, string $name, string $result = 'ok'): array {
+	return [
+		'id' => $id, 'name' => $name, 'type' => 'web_https', 'enabled' => 'on', 'notify' => '', 'notify_list' => 0,
+		'notify_accounts' => '', 'notify_extra' => '', 'poller_id' => 1, 'hostname' => 'web' . $id . '.example.com',
+		'checkcert' => '', 'last_check' => '2026-12-05 10:00:00', 'last_result' => $result, 'last_result_search' => 'not tested',
+		'last_error' => '', 'last_duration' => 0.5, 'duration_trigger' => 0, 'duration_count' => 3, 'triggered_duration' => 0,
+		'failures' => $result === 'ok' ? 0 : 3, 'downtrigger' => 3,
+	];
+}
+
+/**
+ * Hand these checks to every query of the scoped service checks.
+ *
+ * @param array $checks plugin_servcheck_test rows.
+ *
+ * @return void
+ */
+function servcheck_intropage_test_checks(array $checks): void {
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($checks): array {
+		return str_contains($sql, 'FROM plugin_servcheck_test AS t') ? $checks : [];
+	};
+}
+
+beforeAll(function () {
+	require_once dirname(__DIR__, 2) . '/setup.php';
+	require_once dirname(__DIR__, 2) . '/includes/intropage.php';
+
+	// the card bodies read the timespan without a browser session, as Intropage does
+	servcheck_fleet_window(servcheck_intropage_window(time()));
+});
+
+beforeEach(function () {
+	$GLOBALS['__test_intropage']      = [];
+	$GLOBALS['__test_panel_results']  = [];
+	$GLOBALS['__test_cacti_log']      = [];
+	$GLOBALS['__test_db_calls']       = [];
+	$GLOBALS['__test_config_options'] = [];
+});
+
+afterEach(function () {
+	unset($GLOBALS['__test_db_fetch_assoc_handler']);
+});
+
+describe('Intropage absent', function () {
+	it('does nothing while Intropage is absent', function () {
+		if (function_exists('intropage_register_panel')) {
+			$this->markTestSkipped('The Intropage API stubs are already declared.');
+		}
+
+		servcheck_intropage_sync(true);
+
+		expect($GLOBALS['__test_intropage'])->toBe([]);
+	});
+
+	it('still forgets the sync state on uninstall', function () {
+		if (function_exists('intropage_unregister_plugin_panels')) {
+			$this->markTestSkipped('The Intropage API stubs are already declared.');
+		}
+
+		servcheck_intropage_unregister();
+
+		expect($GLOBALS['__test_intropage'])->toBe([])
+			->and($GLOBALS['__test_db_calls'][0]['params'])->toBe(['servcheck_intropage_sync']);
+	});
+});
+
+describe('Intropage panel definitions', function () {
+	it('defines one panel per dashboard card within the registration limits', function () {
+		$panels = servcheck_intropage_panels();
+		$ids    = array_column($panels, 'panel_id');
+
+		expect(cacti_sizeof($panels))->toBe(cacti_sizeof(servcheck_fleet_card_catalog()))
+			->and(array_unique($ids))->toBe($ids);
+
+		foreach ($panels as $panel) {
+			expect(preg_match('/^[a-z0-9_]{1,50}$/', $panel['panel_id']))->toBe(1)
+				->and(is_numeric($panel['panel_id']))->toBeFalse()
+				->and(strlen($panel['name']))->toBeLessThanOrEqual(30)
+				->and(strlen($panel['description']))->toBeLessThanOrEqual(200)
+				->and(strlen($panel['class']))->toBeLessThanOrEqual(30)
+				->and(strlen($panel['update_func']))->toBeLessThanOrEqual(30)
+				->and(function_exists($panel['update_func']))->toBeTrue()
+				->and(strlen($panel['width']))->toBeLessThanOrEqual(20)
+				->and($panel['level'])->toBe(0)
+				->and($panel['request_vars'])->toBe([['name' => 'site', 'type' => 'string', 'required' => false, 'default' => '-1']]);
+		}
+
+		expect($ids)->toContain('servcheck_fleet_triggers')
+			->and($ids)->toContain('servcheck_fleet_pollers');
+	});
+
+	it('maps card spans to panel widths and tall cards to double height', function () {
+		$panels = array_column(servcheck_intropage_panels(), null, 'panel_id');
+
+		expect(servcheck_intropage_width(2))->toBe('quarter-panel')
+			->and(servcheck_intropage_width(4))->toBe('half-panel')
+			->and(servcheck_intropage_width(8))->toBe('full-panel')
+			->and($panels['servcheck_fleet_grid']['width'])->toBe('full-panel')
+			->and($panels['servcheck_fleet_grid']['height'])->toBe('double')
+			->and($panels['servcheck_fleet_health']['height'])->toBe('normal');
+	});
+
+	it('cuts a long translated name on a character boundary', function () {
+		$clipped = servcheck_intropage_clip(str_repeat('é', 20), 30);
+
+		expect(servcheck_intropage_clip('Status Grid', 30))->toBe('Status Grid')
+			->and(strlen($clipped))->toBeLessThanOrEqual(30)
+			->and(mb_check_encoding($clipped, 'UTF-8'))->toBeTrue()
+			->and($clipped)->toEndWith('…');
+	});
+
+	it('maps panel ids back to cards', function () {
+		expect(servcheck_intropage_card_key('servcheck_fleet_offenders'))->toBe('offenders')
+			->and(servcheck_intropage_card_key('servcheck_fleet_nope'))->toBe('')
+			->and(servcheck_intropage_card_key('mikrotik_fleet_overview'))->toBe('');
+	});
+});
+
+describe('Intropage sync', function () {
+	it('skips an unchanged, complete registration unless forced', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_config_options']['servcheck_intropage_sync'] = servcheck_intropage_hash($panels);
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id']];
+		}, $panels);
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_intropage']['registered'] ?? [])->toBe([]);
+
+		servcheck_intropage_sync(true);
+
+		expect($GLOBALS['__test_intropage']['registered'])->toBe(array_column($panels, 'panel_id'));
+	});
+
+	it('re-registers when a registration is missing and withdraws panels no longer defined', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+		$hash   = servcheck_intropage_hash($panels);
+
+		$GLOBALS['__test_config_options']['servcheck_intropage_sync'] = $hash;
+		$GLOBALS['__test_intropage']['existing'] = [['panel_id' => 'servcheck_fleet_health'], ['panel_id' => 'servcheck_fleet_retired']];
+
+		servcheck_intropage_sync();
+
+		expect(cacti_sizeof($GLOBALS['__test_intropage']['registered']))->toBe(cacti_sizeof($panels))
+			->and($GLOBALS['__test_intropage']['unregistered'])->toBe(['servcheck_fleet_retired'])
+			->and($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe($hash);
+	});
+
+	it('re-registers after a version change', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_config_options']['servcheck_intropage_sync'] = servcheck_intropage_hash($panels);
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id']];
+		}, $panels);
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '9.9';
+
+		servcheck_intropage_sync();
+
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+
+		expect(cacti_sizeof($GLOBALS['__test_intropage']['registered']))->toBe(cacti_sizeof($panels));
+	});
+
+	it('logs a rejected panel and keeps the sync state unset so the next poll retries', function () {
+		servcheck_intropage_test_stub_api();
+
+		$GLOBALS['__test_intropage']['reject'] = ['servcheck_fleet_grid'];
+
+		servcheck_intropage_sync(true);
+
+		expect(implode("\n", $GLOBALS['__test_cacti_log']))->toContain('Intropage panel servcheck_fleet_grid: rejected')
+			->and($GLOBALS['__test_config_options'])->not->toHaveKey('servcheck_intropage_sync');
+	});
+
+	it('withdraws every panel and the sync state on uninstall', function () {
+		servcheck_intropage_test_stub_api();
+
+		plugin_servcheck_uninstall();
+
+		$last = end($GLOBALS['__test_db_calls']);
+
+		expect($GLOBALS['__test_intropage']['plugin_unregistered'])->toBe(['servcheck'])
+			->and($last['sql'])->toContain('DELETE FROM settings')
+			->and($last['params'])->toBe(['servcheck_intropage_sync']);
+	});
+});
+
+describe('Intropage panel rendering', function () {
+	it('maps card severities to alarms', function () {
+		expect(servcheck_intropage_alarm('down'))->toBe('red')
+			->and(servcheck_intropage_alarm('crit'))->toBe('red')
+			->and(servcheck_intropage_alarm('error'))->toBe('red')
+			->and(servcheck_intropage_alarm('warn'))->toBe('yellow')
+			->and(servcheck_intropage_alarm('warning'))->toBe('yellow')
+			->and(servcheck_intropage_alarm('up'))->toBe('green')
+			->and(servcheck_intropage_alarm('ok'))->toBe('green')
+			->and(servcheck_intropage_alarm('none'))->toBe('grey')
+			->and(servcheck_intropage_alarm(''))->toBe('grey');
+	});
+
+	it('falls back when the HTML would not fit the panel data column', function () {
+		expect(servcheck_intropage_fit('small', 'fallback'))->toBe('small')
+			->and(servcheck_intropage_fit(str_repeat('x', 60000), 'fallback'))->toBe('fallback')
+			->and(servcheck_intropage_fit('12345', 'fallback', 5))->toBe('fallback');
+	});
+
+	it('covers the last day, whatever the session timespan', function () {
+		expect(servcheck_intropage_window(100000))->toBe(['begin' => 13600, 'end' => 100000, 'custom' => false, 'preset' => 7]);
+	});
+
+	it('renders the card body with its alarm for the requested Sites and saves it', function () {
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'web'), servcheck_intropage_test_check(2, '<b>api</b>', 'error')]);
+
+		servcheck_intropage_update(['id' => 42, 'panel_id' => 'servcheck_fleet_health', 'vars' => ['site' => [601, 0]]], 0);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(0)
+			->and($saved['panel']['id'])->toBe(42)
+			->and($saved['panel']['alarm'])->toBe('red')
+			->and($saved['panel']['data'])->toContain('plugins/servcheck/css/dashboard.css')
+			->and($saved['panel']['data'])->toContain('servcheckDashSplit')
+			->and($saved['panel']['data'])->not->toContain('ccCardHeader')
+			->and($saved['panel']['data'])->not->toContain('ccTool');
+	});
+
+	it('renders a log card without runs with a grey alarm', function () {
+		servcheck_intropage_update(['id' => 7, 'panel_id' => 'servcheck_fleet_availability', 'vars' => ['site' => '602']], 0);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['panel']['alarm'])->toBe('grey')
+			->and($saved['panel']['data'])->toContain('No runs were logged');
+	});
+
+	it('shows a not in use notice for an optional card that does not apply', function () {
+		$result = servcheck_intropage_render('pollers', [603]);
+
+		expect($result['alarm'])->toBe('grey')
+			->and($result['data'])->toContain('Not in use');
+	});
+
+	it('shows a notice for an unknown panel', function () {
+		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_gone'], 0);
+
+		expect($GLOBALS['__test_panel_results'][0]['panel']['alarm'])->toBe('grey')
+			->and($GLOBALS['__test_panel_results'][0]['panel']['data'])->toContain('no longer available');
+	});
+
+	it('replaces a Status Grid too large for the panel with the health summary and a link', function () {
+		$checks = [];
+
+		for ($i = 1; $i <= 200; $i++) {
+			$checks[] = servcheck_intropage_test_check($i, 'check-' . $i . '-' . str_repeat('x', 300));
+		}
+
+		servcheck_intropage_test_checks($checks);
+
+		$result = servcheck_intropage_render('grid', [0, 604]);
+
+		expect(strlen($result['data']))->toBeLessThan(60000)
+			->and($result['data'])->toContain('servcheckDashSplit')
+			->and($result['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,604')
+			->and($result['data'])->not->toContain('check-1-')
+			->and($result['alarm'])->toBe('green');
+	});
+
+	it('replaces another oversized card with a link alone', function () {
+		$fallback = servcheck_intropage_fallback('offenders', []);
+
+		expect($fallback)->toContain('site=-1')
+			->and($fallback)->not->toContain('servcheckDashSplit');
+	});
+});

@@ -104,6 +104,18 @@ function servcheck_intropage_panels(): array {
 }
 
 /**
+ * The installed plugin version, as recorded in plugin_config.
+ *
+ * @return string
+ */
+function servcheck_intropage_version(): string {
+	return (string) db_fetch_cell_prepared('SELECT version
+		FROM plugin_config
+		WHERE directory = ?',
+		['servcheck']);
+}
+
+/**
  * The sync state of a set of panel definitions: a hash of the definitions and
  * the installed plugin version.
  *
@@ -112,10 +124,7 @@ function servcheck_intropage_panels(): array {
  * @return string
  */
 function servcheck_intropage_hash(array $panels): string {
-	$version = db_fetch_cell_prepared('SELECT version
-		FROM plugin_config
-		WHERE directory = ?',
-		['servcheck']);
+	$version = servcheck_intropage_version();
 
 	return sha1((string) json_encode($panels) . '|' . $version);
 }
@@ -245,16 +254,33 @@ function servcheck_intropage_window(int $now): array {
 }
 
 /**
- * The stylesheet link the card bodies need inside Intropage.
+ * The link to the plugin stylesheet the card bodies need inside Intropage,
+ * which loads only the shared Card API stylesheet. css/dashboard.css scopes
+ * every selector to a servcheck class or id, so it cannot restyle the rest of
+ * the Intropage page.
  *
  * @return string
  */
-function servcheck_intropage_stylesheet(): string {
+function servcheck_intropage_css_link(): string {
 	global $config;
 
-	$file = $config['base_path'] . '/plugins/servcheck/css/dashboard.css';
+	return "<link rel='stylesheet' href='" . html_escape($config['url_path'] . 'plugins/servcheck/css/dashboard.css?v=' . rawurlencode(servcheck_intropage_version())) . "'>";
+}
 
-	return '<link rel="stylesheet" type="text/css" href="' . html_escape($config['url_path'] . 'plugins/servcheck/css/dashboard.css?v=' . (is_file($file) ? (int) filemtime($file) : 0)) . '">';
+/**
+ * Prefix panel HTML with the plugin stylesheet link when it uses a plugin
+ * class; HTML built from Card API classes alone needs no link.
+ *
+ * @param string $html The panel HTML.
+ *
+ * @return string
+ */
+function servcheck_intropage_styled(string $html): string {
+	if (!preg_match('/class=(?:"[^"]*|\'[^\']*)\bservcheck/', $html)) {
+		return $html;
+	}
+
+	return servcheck_intropage_css_link() . $html;
 }
 
 /**
@@ -265,7 +291,7 @@ function servcheck_intropage_stylesheet(): string {
  * @return string
  */
 function servcheck_intropage_notice(string $message): string {
-	return servcheck_intropage_stylesheet() . servcheck_dash_empty($message);
+	return servcheck_intropage_styled(servcheck_dash_empty($message));
 }
 
 /**
@@ -282,10 +308,9 @@ function servcheck_intropage_fallback(string $key, array $sites): string {
 
 	$url = $config['url_path'] . 'plugins/servcheck/servcheck_test.php?action=dashboard&site=' . servcheck_fleet_site_value($sites);
 
-	return servcheck_intropage_stylesheet()
-		. ($key === 'grid' ? servcheck_fleet_body_health($sites) : '')
+	return servcheck_intropage_styled(($key === 'grid' ? servcheck_fleet_body_health($sites) : '')
 		. '<p class="servcheckDashNote">' . __esc('This card holds too much data to show here.', 'servcheck')
-		. ' <a href="' . html_escape($url) . '">' . __esc('Open the Service Check Dashboard', 'servcheck') . '</a></p>';
+		. ' <a href="' . html_escape($url) . '">' . __esc('Open the Service Check Dashboard', 'servcheck') . '</a></p>');
 }
 
 /**
@@ -321,7 +346,7 @@ function servcheck_intropage_render(string $key, array $sites): array {
 		return ['data' => servcheck_intropage_notice(__('Not in use: no service check in the selected Sites needs this card.', 'servcheck')), 'alarm' => 'grey'];
 	}
 
-	$html = servcheck_intropage_stylesheet() . '<div class="servcheckIntropagePanel">' . servcheck_fleet_card_body($key, $sites) . '</div>';
+	$html = servcheck_intropage_styled(servcheck_fleet_card_body($key, $sites));
 
 	return [
 		'data'  => servcheck_intropage_fit($html, servcheck_intropage_fallback($key, $sites)),

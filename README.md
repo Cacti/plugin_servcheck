@@ -95,7 +95,8 @@ proxies, credentials and Curl return codes. Grant the **Service Check Admin** re
 The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of the
 selected Cacti Sites, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device
 whose hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no
-device with a Site are listed under **No Site**. The **Site** filter takes several Sites (and **No Site**) at once;
+device with an existing Site are listed under **No Site** (a device without a Site, or whose Site was deleted, counts
+as No Site). The **Site** filter takes several Sites (and **No Site**) at once;
 selecting none shows all Sites.
 
 - Cards marked **now** show the current state: Service Health, the Status Grid (one tile per check, linked to its
@@ -121,7 +122,9 @@ is uninstalled; nothing happens while Intropage is absent.
 - The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
   panel permissions decide who sees them.
 - A panel shows the card's body without the card toolbar, and its alarm follows the card's header state (error red,
-  warning yellow, OK green, otherwise grey). The log-based cards cover the last day.
+  warning yellow, OK green, otherwise grey). The log-based cards cover the last day. Intropage loads only the shared
+  Card API stylesheet, so a panel that uses the plugin's own classes starts with one link to `css/dashboard.css`
+  (versioned with the plugin version), whose rules are all scoped to `servcheck` classes and ids.
 - A card too large for a panel (a big Status Grid, for example) shows a short summary and a link to the Dashboard.
 - Closest to Duration Trigger and Checks by Data Collector show a "Not in use" notice when no check in the scope
   needs them.

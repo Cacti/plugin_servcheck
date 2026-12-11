@@ -306,6 +306,29 @@ it('matches a check to a device by its host, without a port or IPv6 brackets', f
 		->and(servcheck_fleet_scope([]))->toBe(['1=1', []]);
 });
 
+it('counts a device without a Site, or whose Site was deleted, as No Site', function () {
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+		$GLOBALS['__test_site_hosts_query'] = [$sql, $params];
+
+		return [['hostname' => 'gone.example.com', 'site_id' => '0'], ['hostname' => 'kept.example.com', 'site_id' => '5']];
+	};
+
+	$hosts = servcheck_fleet_site_hosts(['gone.example.com', 'kept.example.com']);
+
+	[$sql, $params] = $GLOBALS['__test_site_hosts_query'];
+
+	expect($sql)->toContain('h.site_id = 0 OR NOT EXISTS (SELECT 1 FROM sites AS ns WHERE ns.id = h.site_id) THEN 0')
+		->and($sql)->toContain('h.hostname IN (?, ?)')
+		->and($params)->toBe(['', 'gone.example.com', 'kept.example.com'])
+		->and(servcheck_fleet_site_hosts([]))->toBe([])
+		->and(servcheck_fleet_test_sites([
+			['id' => 1, 'hostname' => 'gone.example.com', 'ipaddress' => ''],
+			['id' => 2, 'hostname' => 'kept.example.com', 'ipaddress' => ''],
+		], $hosts))->toBe([1 => [], 2 => [5]]);
+
+	unset($GLOBALS['__test_site_hosts_query']);
+});
+
 it('normalizes Site lists, legacy single values and the all Sites forms', function () {
 	expect(servcheck_fleet_site_list('3,7,0,7'))->toBe([0, 3, 7])
 		->and(servcheck_fleet_site_list([7, '3', 3]))->toBe([3, 7])

@@ -304,7 +304,8 @@ describe('Intropage panel rendering', function () {
 		expect($saved['user_id'])->toBe(0)
 			->and($saved['panel']['id'])->toBe(42)
 			->and($saved['panel']['alarm'])->toBe('red')
-			->and($saved['panel']['data'])->toContain('plugins/servcheck/css/dashboard.css')
+			->and($saved['panel']['data'])->toStartWith("<link rel='stylesheet' href='/cacti/plugins/servcheck/css/dashboard.css?v=")
+			->and(substr_count($saved['panel']['data'], '<link'))->toBe(1)
 			->and($saved['panel']['data'])->toContain('servcheckDashSplit')
 			->and($saved['panel']['data'])->not->toContain('ccCardHeader')
 			->and($saved['panel']['data'])->not->toContain('ccTool');
@@ -315,8 +316,10 @@ describe('Intropage panel rendering', function () {
 
 		$saved = $GLOBALS['__test_panel_results'][0];
 
+		// the empty state uses Card API classes alone, so no stylesheet is linked
 		expect($saved['panel']['alarm'])->toBe('grey')
-			->and($saved['panel']['data'])->toContain('No runs were logged');
+			->and($saved['panel']['data'])->toContain('No runs were logged')
+			->and($saved['panel']['data'])->not->toContain('<link');
 	});
 
 	it('shows a not in use notice for an optional card that does not apply', function () {
@@ -345,10 +348,52 @@ describe('Intropage panel rendering', function () {
 		$result = servcheck_intropage_render('grid', [0, 604]);
 
 		expect(strlen($result['data']))->toBeLessThan(60000)
+			->and(substr_count($result['data'], '<link'))->toBe(1)
 			->and($result['data'])->toContain('servcheckDashSplit')
 			->and($result['data'])->toContain('servcheck_test.php?action=dashboard&amp;site=0,604')
 			->and($result['data'])->not->toContain('check-1-')
 			->and($result['alarm'])->toBe('green');
+	});
+
+	it('links the versioned plugin stylesheet once, and only for plugin classes', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '1.1';
+
+		$link = servcheck_intropage_css_link();
+
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+
+		$styled = servcheck_intropage_styled('<p class="servcheckDashNote">a</p><div class=\'ccTiles servcheckDashGrid\'>b</div>');
+
+		expect($link)->toBe("<link rel='stylesheet' href='/cacti/plugins/servcheck/css/dashboard.css?v=1.1'>")
+			->and(substr_count($styled, '<link'))->toBe(1)
+			->and($styled)->toStartWith("<link rel='stylesheet' href='")
+			->and(servcheck_intropage_styled('<p class="ccEmpty">servcheck</p>'))->toBe('<p class="ccEmpty">servcheck</p>')
+			->and(servcheck_intropage_notice('Gone'))->not->toContain('<link');
+	});
+
+	it('scopes every rule of the linked stylesheet to a servcheck class or id', function () {
+		$css = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(dirname(__DIR__, 2) . '/css/dashboard.css'));
+
+		preg_match_all('/([^{}]+)\{/', $css, $matches);
+
+		$selectors = [];
+
+		foreach ($matches[1] as $group) {
+			if (str_starts_with(trim($group), '@')) {
+				continue;
+			}
+
+			foreach (explode(',', $group) as $selector) {
+				$selectors[] = trim($selector);
+			}
+		}
+
+		expect($selectors)->not->toBeEmpty();
+
+		// the first compound selector of each rule must carry a servcheck class or id
+		foreach ($selectors as $selector) {
+			expect(preg_match('/^[a-z]*(?:[.#][\w-]+)*[.#]servcheck/', $selector))->toBe(1, $selector);
+		}
 	});
 
 	it('replaces another oversized card with a link alone', function () {

@@ -28,7 +28,8 @@
  * rather than by device, so a check belongs to a Site through the Cacti device
  * whose hostname matches its hostname (without a port or IPv6 brackets) or its
  * IP address, as the Monitor plugin matches them. Checks matching no device
- * with a Site fall under "No Site".
+ * with an existing Site fall under "No Site": a device without a Site, or whose
+ * Site was deleted, counts as No Site.
  *
  * Cards marked live show the current state of the checks. The others read the
  * check log over the selected timespan, which is Cacti's own graph timespan
@@ -136,20 +137,37 @@ function servcheck_fleet_site_map(): array {
 
 	$hosts = [];
 
-	// one bound value per name, in chunks well under MySQL's placeholder limit
 	foreach (array_chunk(array_keys($names), 1000) as $chunk) {
-		$rows = db_fetch_assoc_prepared("SELECT hostname, site_id
-			FROM host
-			WHERE deleted = ''
-			AND hostname IN (" . implode(',', array_fill(0, cacti_sizeof($chunk), '?')) . ')',
-			$chunk);
-
-		$hosts = array_merge($hosts, is_array($rows) ? $rows : []);
+		$hosts = array_merge($hosts, servcheck_fleet_site_hosts($chunk));
 	}
 
 	$map = servcheck_fleet_test_sites($tests, $hosts);
 
 	return $map;
+}
+
+/**
+ * The Cacti devices (not deleted) with these hostnames and their Site. A
+ * device whose Site no longer exists reports Site 0, so it counts as No Site
+ * and never matches a selected Site, as in the other site-aware plugins.
+ *
+ * @param string[] $names Lower case hostnames, well under MySQL's placeholder limit.
+ *
+ * @return array Rows with hostname and site_id.
+ */
+function servcheck_fleet_site_hosts(array $names): array {
+	if ($names === []) {
+		return [];
+	}
+
+	$rows = db_fetch_assoc_prepared('SELECT h.hostname,
+		CASE WHEN h.site_id = 0 OR NOT EXISTS (SELECT 1 FROM sites AS ns WHERE ns.id = h.site_id) THEN 0 ELSE h.site_id END AS site_id
+		FROM host AS h
+		WHERE h.deleted = ?
+		AND h.hostname IN (' . servcheck_fleet_placeholders(cacti_sizeof($names)) . ')',
+		array_merge([''], $names));
+
+	return is_array($rows) ? $rows : [];
 }
 
 /**

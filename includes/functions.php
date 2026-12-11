@@ -359,6 +359,70 @@ function servcheck_summer_time_changed(): bool {
 	}
 }
 
+/**
+ * The log retention, in days, from the 'servcheck_data_retention' setting.
+ * A value that is not one of the setting's options, including the unsaved
+ * default older releases used, falls back to the 90-day default.
+ *
+ * @return int Days to keep logs, or 0 to keep them indefinitely.
+ */
+function servcheck_log_retention(): int {
+	$retention = read_config_option('servcheck_data_retention');
+
+	if (!in_array((string) $retention, ['0', '1', '7', '90', '180', '365'], true)) {
+		return 90;
+	}
+
+	return (int) $retention;
+}
+
+/**
+ * Whether the current request is a POST carrying a valid CSRF token. Uses
+ * csrf_check(), which Cacti 1.2.x (csrf-magic) and later releases (the CSRF
+ * guard) both provide.
+ *
+ * @return bool True for a validated POST, false otherwise.
+ */
+function servcheck_valid_post(): bool {
+	return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && function_exists('csrf_check') && csrf_check(false);
+}
+
+/**
+ * Fetches one page of a list page's rows, filtered by the 'filter' request
+ * value bound as a LIKE parameter on the given columns, and sorted and paged
+ * from the request.
+ *
+ * @param string $table   The table to list.
+ * @param string $select  The SELECT expression list.
+ * @param array  $columns The columns the filter matches.
+ * @param int    $rows    Rows per page.
+ *
+ * @return array{0: array, 1: int} The page's rows and the total row count.
+ */
+function servcheck_fetch_list(string $table, string $select, array $columns, int $rows): array {
+	$sql_where  = '';
+	$sql_params = [];
+
+	if (get_request_var('filter') != '') {
+		$sql_where  = 'WHERE (' . implode(' OR ', array_map(static fn($column) => $column . ' LIKE ?', $columns)) . ')';
+		$sql_params = array_fill(0, cacti_sizeof($columns), '%' . get_request_var('filter') . '%');
+	}
+
+	$total_rows = (int) db_fetch_cell_prepared("SELECT COUNT(id)
+		FROM $table
+		$sql_where",
+		$sql_params);
+
+	$result = db_fetch_assoc_prepared("SELECT $select
+		FROM $table
+		$sql_where
+		" . get_order_string() . '
+		LIMIT ' . ($rows * ((int) get_request_var('page') - 1)) . ',' . $rows,
+		$sql_params);
+
+	return [is_array($result) ? $result : [], $total_rows];
+}
+
 
 // mask password, for debug messages
 function mask_string($string, $all = false) {

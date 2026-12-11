@@ -520,7 +520,7 @@ function servcheck_config_settings(): void {
 			'friendly_name' => __('How long to keep logs', 'servcheck'),
 			'description'   => __('Enter the period after which older logs will be automatically deleted.', 'servcheck'),
 			'method'        => 'drop_array',
-			'default'       => 8,
+			'default'       => 90,
 			'array'         => [
 				'0'   => __('Never', 'servcheck'),
 				'1'   => __('%d hours', 24, 'servcheck'),

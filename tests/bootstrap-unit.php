@@ -291,9 +291,25 @@ if (!function_exists('replicate_out_table')) {
 	}
 }
 
+$GLOBALS['__test_config_options'] = array();
+
 if (!function_exists('read_config_option')) {
 	function read_config_option($name, $force = false) {
-		return '';
+		return $GLOBALS['__test_config_options'][$name] ?? '';
+	}
+}
+
+// Cacti 1.2.x (csrf-magic) and later both provide csrf_check(); a test sets
+// $GLOBALS['__test_csrf_valid'] to make a POST pass validation.
+if (!function_exists('csrf_check')) {
+	function csrf_check($fatal = true) {
+		return $GLOBALS['__test_csrf_valid'] ?? false;
+	}
+}
+
+if (!function_exists('get_order_string')) {
+	function get_order_string() {
+		return 'ORDER BY `name` ASC';
 	}
 }
 

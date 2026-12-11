@@ -1,6 +1,7 @@
 # servcheck
 
-This is Cacti's Services monitoring plugin. Based on Webseer plugin.
+This is Cacti's Services monitoring plugin. It is based on, and replaces, the
+Webseer plugin; if you still run Webseer, plan your migration to Servcheck.
 This plugin allows you to add service monitoring to Cacti.
 You simply add service check, allow service specific test
 (like certificate check, long duration check, ...)
@@ -20,7 +21,7 @@ This README describes the `main` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
-| [Source branch](https://github.com/Cacti/plugin_servcheck/blob/main/INFO) | 0.4 | 1.2.29 |
+| [Source branch](https://github.com/Cacti/plugin_servcheck/blob/main/INFO) | 1.0 | 1.2.29 |
 | [Published v0.3](https://github.com/Cacti/plugin_servcheck/releases/tag/v0.3) | 0.3 | 1.2.24 |
 
 Use the published release’s assets and tagged documentation when installing that
@@ -103,7 +104,7 @@ with a Site are listed under **No Site**.
   as Last Day, or a custom **From**/**To** range. They show Availability against the 99% and 99.9% marks, Failed
   Runs compared with the previous timespan, Response Time by Protocol, the Slowest Checks, the checks Closest to
   their Duration Trigger, and the Top Offenders. The log only reaches back as far as **How long to keep logs**
-  allows, and never more than 30 days, because the poller removes older log entries; the cards say so when the
+  allows (90 days by default; Never keeps every entry); the cards say so when the
   timespan goes further, and compare with the previous timespan only while the log still holds it.
 
 Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Site and the

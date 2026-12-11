@@ -84,10 +84,11 @@ switch (get_request_var('action')) {
 	case 'enable':
 		$id = get_filter_request_var('id');
 
-		if ($id > 0 && csrf_guard()->validate(get_nfilter_request_var('__csrf_magic'))) {
+		if ($id > 0 && servcheck_valid_post()) {
 			db_execute_prepared('UPDATE plugin_servcheck_test
-			SET enabled = "on"
-			WHERE id = ?', [$id]);
+				SET enabled = "on"
+				WHERE id = ?',
+				[$id]);
 		}
 
 		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
@@ -95,10 +96,11 @@ switch (get_request_var('action')) {
 	case 'disable':
 		$id = get_filter_request_var('id');
 
-		if ($id > 0 && csrf_guard()->validate(get_nfilter_request_var('__csrf_magic'))) {
+		if ($id > 0 && servcheck_valid_post()) {
 			db_execute_prepared('UPDATE plugin_servcheck_test
-			SET enabled = ""
-			WHERE id = ?', [$id]);
+				SET enabled = ""
+				WHERE id = ?',
+				[$id]);
 		}
 
 		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
@@ -106,7 +108,7 @@ switch (get_request_var('action')) {
 	case 'purge':
 		$id = get_filter_request_var('id');
 
-		if ($id > 0 && csrf_guard()->validate(get_nfilter_request_var('__csrf_magic'))) {
+		if ($id > 0 && servcheck_valid_post()) {
 			purge_log_events($id);
 		}
 
@@ -1240,11 +1242,11 @@ function data_list(): void {
 				</a>";
 
 			if ($row['enabled'] == '') {
-				print "<a class='pic' href='" . html_escape($config['url_path'] . 'plugins/servcheck/servcheck_test.php?action=enable&id=' . $row['id'] . '&__csrf_magic=' . urlencode(csrf_get_tokens())) . "' title='" . __esc('Enable Service Check', 'servcheck') . "'>
+				print "<a class='pic servcheckPostAction' href='#' data-action='enable' data-id='" . (int) $row['id'] . "' title='" . __esc('Enable Service Check', 'servcheck') . "'>
 					<i class='tholdGlyphEnable fas fa-play-circle'></i>
 				</a>";
 			} else {
-				print "<a class='pic' href='" . html_escape($config['url_path'] . 'plugins/servcheck/servcheck_test.php?action=disable&id=' . $row['id'] . '&__csrf_magic=' . urlencode(csrf_get_tokens())) . "' title='" . __esc('Disable Service Check', 'servcheck') . "'>
+				print "<a class='pic servcheckPostAction' href='#' data-action='disable' data-id='" . (int) $row['id'] . "' title='" . __esc('Disable Service Check', 'servcheck') . "'>
 					<i class='tholdGlyphDisable fas fa-stop-circle'></i>
 				</a>";
 			}
@@ -1466,6 +1468,18 @@ function servcheck_filter(): void {
 				event.preventDefault();
 				applyFilter();
 			});
+
+			$('.servcheckPostAction').click(function(event) {
+				event.preventDefault();
+
+				$.post('<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>', {
+					__csrf_magic: csrfMagicToken,
+					action: $(this).data('action'),
+					id: $(this).data('id')
+				}).always(function() {
+					applyFilter();
+				});
+			});
 		});
 		</script>
 
@@ -1553,8 +1567,13 @@ function servcheck_log_filter(): void {
 	}
 
 	function purgeEvents() {
-		strURL = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?action=purge&id=<?php print (int) get_request_var('id'); ?>&__csrf_magic=<?php print urlencode(csrf_get_tokens()); ?>';
-		loadPageNoHeader(strURL);
+		$.post('<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>', {
+			__csrf_magic: csrfMagicToken,
+			action: 'purge',
+			id: <?php print (int) get_request_var('id'); ?>
+		}).always(function() {
+			applyFilter();
+		});
 	}
 
 	$(function() {

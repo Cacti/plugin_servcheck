@@ -387,6 +387,42 @@ function servcheck_valid_post(): bool {
 	return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && function_exists('csrf_check') && csrf_check(false);
 }
 
+/**
+ * Fetches one page of a list page's rows, filtered by the 'filter' request
+ * value bound as a LIKE parameter on the given columns, and sorted and paged
+ * from the request.
+ *
+ * @param string $table   The table to list.
+ * @param string $select  The SELECT expression list.
+ * @param array  $columns The columns the filter matches.
+ * @param int    $rows    Rows per page.
+ *
+ * @return array{0: array, 1: int} The page's rows and the total row count.
+ */
+function servcheck_fetch_list(string $table, string $select, array $columns, int $rows): array {
+	$sql_where  = '';
+	$sql_params = [];
+
+	if (get_request_var('filter') != '') {
+		$sql_where  = 'WHERE (' . implode(' OR ', array_map(static fn($column) => $column . ' LIKE ?', $columns)) . ')';
+		$sql_params = array_fill(0, cacti_sizeof($columns), '%' . get_request_var('filter') . '%');
+	}
+
+	$total_rows = (int) db_fetch_cell_prepared("SELECT COUNT(id)
+		FROM $table
+		$sql_where",
+		$sql_params);
+
+	$result = db_fetch_assoc_prepared("SELECT $select
+		FROM $table
+		$sql_where
+		" . get_order_string() . '
+		LIMIT ' . ($rows * ((int) get_request_var('page') - 1)) . ',' . $rows,
+		$sql_params);
+
+	return [is_array($result) ? $result : [], $total_rows];
+}
+
 
 // mask password, for debug messages
 function mask_string($string, $all = false) {

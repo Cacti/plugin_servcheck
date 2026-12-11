@@ -307,6 +307,12 @@ if (!function_exists('csrf_check')) {
 	}
 }
 
+if (!function_exists('get_order_string')) {
+	function get_order_string() {
+		return 'ORDER BY `name` ASC';
+	}
+}
+
 $GLOBALS['__test_user_settings'] = array();
 
 if (!function_exists('read_user_setting')) {

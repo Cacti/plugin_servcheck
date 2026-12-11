@@ -39,6 +39,35 @@ afterEach(function () {
 	unset($GLOBALS['__test_config_options']['servcheck_data_retention'], $GLOBALS['__test_csrf_valid'], $_SERVER['REQUEST_METHOD']);
 });
 
+it('binds the list filter on every column and pages the rows', function () {
+	$_REQUEST['filter'] = "a' OR 1=1 -- ";
+	$_REQUEST['page']   = '3';
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '42';
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function ($sql, $params) use (&$query) {
+		$query = [$sql, $params];
+
+		return [['id' => 1]];
+	};
+
+	[$rows, $total] = servcheck_fetch_list('plugin_servcheck_proxy', '*', ['name', 'hostname'], 10);
+
+	expect($rows)->toBe([['id' => 1]])
+		->and($total)->toBe(42)
+		->and($query[0])->toContain('WHERE (name LIKE ? OR hostname LIKE ?)')
+		->and($query[0])->toContain('LIMIT 20,10')
+		->and($query[0])->not->toContain('1=1')
+		->and($query[1])->toBe(["%a' OR 1=1 -- %", "%a' OR 1=1 -- %"]);
+
+	$_REQUEST['filter'] = '';
+	servcheck_fetch_list('plugin_servcheck_ca', '*', ['name'], 10);
+
+	unset($_REQUEST['filter'], $_REQUEST['page'], $GLOBALS['__test_db_fetch_assoc_handler']);
+
+	expect($query[0])->not->toContain('WHERE')
+		->and($query[1])->toBe([]);
+});
+
 it('keeps logs for the configured retention, including Never', function (string $stored, int $expected) {
 	$GLOBALS['__test_config_options']['servcheck_data_retention'] = $stored;
 

@@ -269,29 +269,7 @@ function data_list(): void {
 
 	servcheck_filter();
 
-	$sql_where  = '';
-	$sql_params = [];
-
-	if (get_request_var('filter') != '') {
-		$sql_where   .= ($sql_where == '' ? 'WHERE ' : ' AND ') . 'name LIKE ?';
-		$sql_params[] = '%' . get_request_var('filter') . '%';
-	}
-
-	$sql_order = get_order_string();
-	$sql_limit = ' LIMIT ' . ($rows * (get_request_var('page') - 1)) . ',' . $rows;
-
-	$total_rows = db_fetch_cell_prepared("SELECT COUNT(id)
-		FROM plugin_servcheck_ca
-		$sql_where",
-		$sql_params);
-
-	$result = db_fetch_assoc_prepared("SELECT *,
-		(SELECT COUNT(*) FROM plugin_servcheck_test WHERE plugin_servcheck_ca.id=ca_id) AS `used`
-		FROM plugin_servcheck_ca
-		$sql_where
-		$sql_order
-		$sql_limit",
-		$sql_params);
+	[$result, $total_rows] = servcheck_fetch_list('plugin_servcheck_ca', '*, (SELECT COUNT(*) FROM plugin_servcheck_test WHERE plugin_servcheck_ca.id=ca_id) AS `used`', ['name'], (int) $rows);
 
 	$display_text = [
 		'name' => [

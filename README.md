@@ -120,8 +120,11 @@ When the Intropage plugin is installed, every Dashboard card is registered as an
 servcheck is installed, re-sync on each poller run (a cheap no-op while nothing changed) and unregister when servcheck
 is uninstalled; nothing happens while Intropage is absent.
 
-- The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
-  panel permissions decide who sees them.
+- The panels are user panels (refreshed by the poller every 5 minutes for each user who has them). A panel shows its
+  data only to a user who holds the **Service Check Admin** realm, directly or through a user group; anyone else
+  granted the panel in Intropage sees a short "no permission" notice. Panels registered by an earlier release as
+  system panels are re-registered as user panels on the next poller run, and their shared result is removed. A panel
+  an administrator disabled in Intropage stays disabled when servcheck re-registers it.
 - Every panel takes one of Intropage's three columns (`quarter-panel`), except the Status Grid, which takes two
   (`half-panel`). Every panel registers with the normal height; grow it with Intropage's height control.
 - Panel content fits the panel's rows the way Intropage's own panels do: the user's **Number of lines** setting

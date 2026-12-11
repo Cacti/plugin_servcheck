@@ -44,6 +44,7 @@ function servcheck_intropage_test_stub_api(): void {
 	if (!function_exists('intropage_register_panel')) {
 		function intropage_register_panel(array $panel) {
 			$GLOBALS['__test_intropage']['registered'][] = $panel['panel_id'];
+			$GLOBALS['__test_intropage']['enabled'][$panel['panel_id']] = $panel['enabled'];
 
 			return in_array($panel['panel_id'], $GLOBALS['__test_intropage']['reject'] ?? [], true) ? ['rejected'] : true;
 		}
@@ -174,7 +175,7 @@ describe('Intropage panel definitions', function () {
 				->and(strlen($panel['update_func']))->toBeLessThanOrEqual(30)
 				->and(function_exists($panel['update_func']))->toBeTrue()
 				->and(strlen($panel['width']))->toBeLessThanOrEqual(20)
-				->and($panel['level'])->toBe(0)
+				->and($panel['level'])->toBe(1)
 				->and($panel['request_vars'])->toBe([['name' => 'site', 'type' => servcheck_intropage_site_var_type(), 'required' => false, 'default' => '-1']]);
 		}
 
@@ -325,6 +326,84 @@ describe('Intropage sync', function () {
 		expect($GLOBALS['__test_intropage']['plugin_unregistered'])->toBe(['servcheck'])
 			->and($last['sql'])->toContain('DELETE FROM settings')
 			->and($last['params'])->toBe(['servcheck_intropage_sync']);
+	});
+});
+
+describe('Intropage panel realm', function () {
+	afterEach(function () {
+		unset($GLOBALS['__test_user_realms']);
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+	});
+
+	it('looks the realm up by its file and checks it for the panel user', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [5 => [], 6 => [107]];
+
+		expect(servcheck_intropage_realm_allowed(6))->toBeTrue()
+			->and(servcheck_intropage_realm_allowed(5))->toBeFalse()
+			->and(servcheck_intropage_realm_allowed(0))->toBeFalse();
+
+		$lookup = end($GLOBALS['__test_db_calls']);
+
+		expect($lookup['sql'])->toContain('FIND_IN_SET(?, file) > 0')
+			->and($lookup['params'])->toBe(['servcheck', 'servcheck_test.php']);
+
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+
+		expect(servcheck_intropage_realm_allowed(6))->toBeFalse();
+	});
+
+	it('gives a user without the Service Check Admin realm a grey notice', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [5 => []];
+
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'secret-check', 'error')]);
+
+		servcheck_intropage_update(['id' => 9, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '641']], 5);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(5)
+			->and($saved['panel']['alarm'])->toBe('grey')
+			->and($saved['panel']['data'])->toContain('You do not have permission to view the Service Checks.')
+			->and($saved['panel']['data'])->not->toContain('secret-check');
+	});
+
+	it('renders the card for a user with the realm', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [6 => [107]];
+
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'allowed-check', 'error')]);
+
+		servcheck_intropage_update(['id' => 10, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '642']], 6);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(6)
+			->and($saved['panel']['alarm'])->toBe('red')
+			->and($saved['panel']['data'])->toContain('allowed-check');
+	});
+
+	it('drops the shared user 0 result of a former system panel and keeps a disabled panel disabled', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => $panel['panel_id'] === 'servcheck_fleet_health' ? 0 : 1, 'enabled' => $panel['panel_id'] === 'servcheck_fleet_mix' ? 0 : 1];
+		}, $panels);
+
+		servcheck_intropage_sync(true);
+
+		$deletes = array_values(array_filter($GLOBALS['__test_db_calls'], function ($call) {
+			return str_contains($call['sql'], 'DELETE FROM plugin_intropage_panel_data');
+		}));
+
+		expect($deletes)->toHaveCount(1)
+			->and($deletes[0]['sql'])->toContain('AND user_id = 0')
+			->and($deletes[0]['params'])->toBe(['servcheck_fleet_health'])
+			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_mix'])->toBeFalse()
+			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_grid'])->toBeTrue();
 	});
 });
 

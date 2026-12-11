@@ -2,6 +2,7 @@
 
 --- develop ---
 
+* security: Show the Intropage panels only to users who hold the Service Check Admin realm: register them as user panels, render a short notice for anyone else granted the panel, remove the shared result left by the earlier system panels, and keep a panel disabled in Intropage disabled on re-registration
 * feature: Add an Emerald theme stylesheet (css/emerald.css) that matches the Emerald core theme's www.cacti.net palette
 * feature#171: Register every Service Check Dashboard card as an Intropage panel (`servcheck_fleet_<card>`) on install, re-sync the registrations on each poller run and withdraw them on uninstall; panels show the card body with an alarm from the card state, fall back to a summary when too large, and accept a `site` variable (`-1` all, `0` No Site, comma separated site ids). Make the Dashboard Site filter a multi-select that takes several Sites and No Site at once
 

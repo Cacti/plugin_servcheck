@@ -83,8 +83,8 @@ function servcheck_intropage_panels(): array {
 			'name'         => servcheck_intropage_clip($card['title'], 30),
 			'description'  => servcheck_intropage_clip(__('The %s card of the Service Check Dashboard.', $card['title'], 'servcheck'), 200),
 			'class'        => 'servcheck',
-			// PANEL_SYSTEM: the service checks are not scoped per user
-			'level'        => 0,
+			// PANEL_USER: each viewer gets their own render, checked against the Service Check Admin realm
+			'level'        => 1,
 			'width'        => servcheck_intropage_width($key),
 			// users grow a panel with Intropage's height control; content fits its rows
 			'height'       => 'normal',
@@ -169,10 +169,27 @@ function servcheck_intropage_sync(bool $force = false): void {
 		return;
 	}
 
-	$synced = true;
+	$synced   = true;
+	$previous = array_column($registered, null, 'panel_id');
 
 	foreach ($panels as $panel) {
+		$old = $previous[$panel['panel_id']] ?? null;
+
+		// keep a panel an administrator disabled in Intropage disabled
+		if ($old !== null && array_key_exists('enabled', $old)) {
+			$panel['enabled'] = !empty($old['enabled']);
+		}
+
 		$result = intropage_register_panel($panel);
+
+		// a panel that was a system panel keeps its shared user 0 result row,
+		// which would go on serving every viewer the old unchecked render
+		if ($result === true && $old !== null && (int) ($old['level'] ?? 0) === 0 && (int) $panel['level'] !== 0) {
+			db_execute_prepared('DELETE FROM plugin_intropage_panel_data
+				WHERE panel_id = ?
+				AND user_id = 0',
+				[$panel['panel_id']]);
+		}
 
 		if ($result !== true) {
 			$synced = false;
@@ -253,8 +270,8 @@ function servcheck_intropage_alarm(string $state): string {
 
 /**
  * The timespan the log-based panels cover: the last day. Panels render from
- * the poller without a browser session, and a panel result is shared by
- * every user, so it cannot follow one user's graph timespan.
+ * the poller without a browser session, so they cannot follow a user's graph
+ * timespan.
  *
  * @param int $now The current time.
  *
@@ -386,15 +403,51 @@ function servcheck_intropage_render(string $key, array $sites, ?int $limit = nul
 }
 
 /**
+ * Whether a user holds the Service Check Admin realm (servcheck_test.php),
+ * directly or through a user group. Works without a session, so the poller
+ * can check any user.
+ *
+ * @param int $user_id The user to check.
+ *
+ * @return bool
+ */
+function servcheck_intropage_realm_allowed(int $user_id): bool {
+	$realm = (int) db_fetch_cell_prepared('SELECT id
+		FROM plugin_realms
+		WHERE plugin = ?
+		AND FIND_IN_SET(?, file) > 0',
+		['servcheck', 'servcheck_test.php']);
+
+	if ($realm <= 0 || $user_id <= 0) {
+		return false;
+	}
+
+	// plugin realms are stored in the auth tables offset by 100
+	return (bool) is_realm_allowed($realm + 100, $user_id);
+}
+
+/**
  * Intropage update function for every Service Check panel. The Site scope
- * comes from the panel's 'site' variable (all Sites when absent).
+ * comes from the panel's 'site' variable (all Sites when absent). A user
+ * without the Service Check Admin realm gets a short notice instead. The
+ * result is always handed to save_panel_result(); Intropage decides whether
+ * to persist it.
  *
  * @param array $panel   The Intropage panel (panel_id, id, vars, ...).
- * @param int   $user_id The Intropage user (0 for the poller).
+ * @param int   $user_id The Intropage user.
  *
  * @return void
  */
 function servcheck_intropage_update(array $panel, int $user_id): void {
+	if ($user_id > 0 && !servcheck_intropage_realm_allowed($user_id)) {
+		$panel['data']  = servcheck_intropage_notice(__('You do not have permission to view the Service Checks.', 'servcheck'));
+		$panel['alarm'] = 'grey';
+
+		save_panel_result($panel, $user_id);
+
+		return;
+	}
+
 	servcheck_fleet_window(servcheck_intropage_window(time()));
 
 	$result = servcheck_intropage_render(servcheck_intropage_card_key((string) ($panel['panel_id'] ?? '')), servcheck_fleet_site_list($panel['vars']['site'] ?? '-1'), servcheck_intropage_lines($panel, $user_id));

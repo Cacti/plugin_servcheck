@@ -20,7 +20,7 @@
  * cloned from the MikroTik and APC UPS dashboard adapters. The CactiCards
  * controller owns drag/keyboard reorder, the per-card tools and the debounced
  * layout save; this adapter maps those hooks to servcheck_test.php's endpoints
- * and adds the Site picker, Cacti's timespan (a preset or a custom From/To
+ * and adds the multi-select Site filter, Cacti's timespan (a preset or a custom From/To
  * range), the auto-refresh interval and a manual refresh-all. */
 
 var servcheckDashPage = 'servcheck_test.php';
@@ -158,6 +158,142 @@ function servcheckDashBindSort(container, namespace) {
 			servcheckDashSortTable(this);
 		}
 	});
+}
+
+/* The value of a multi-select Site filter: the selected site ids in ascending
+ * order joined by ',', or -1 (all Sites) when All Sites or nothing is
+ * selected. */
+function servcheckDashSiteValue(filter) {
+	var values = ($(filter).val() || []).map(function(value) {
+		return Number.parseInt(value, 10);
+	}).filter(function(value) {
+		return !Number.isNaN(value);
+	}).sort(function(a, b) {
+		return a - b;
+	});
+
+	return (!values.length || values.indexOf(-1) !== -1) ? '-1' : values.join(',');
+}
+
+/* The All Sites (-1) rules for a selection change: picking All Sites clears
+ * every Site, picking a Site clears All Sites, and an empty selection becomes
+ * All Sites. previous and current are arrays of option values. */
+function servcheckDashSiteExclusive(previous, current) {
+	var hadAll = previous.indexOf('-1') !== -1;
+	var hasAll = current.indexOf('-1') !== -1;
+
+	if (hasAll && !hadAll) {
+		return ['-1'];
+	}
+
+	if (hasAll && current.length > 1) {
+		return current.filter(function(value) {
+			return value !== '-1';
+		});
+	}
+
+	return current.length ? current : ['-1'];
+}
+
+/* Wire the multi-select Site filter (select#site.servcheckSiteFilter) and,
+ * once a changed selection is closed, reload the dashboard for it. Cacti core
+ * turns a select2-multi-count select into its "N Selected" select2 widget
+ * itself (applySkin), so only its events are hooked here, delegated so they
+ * hold whichever runs first. Older Cacti gets jquery.multiselect without its
+ * header, or a native multiple select. */
+function servcheckDashSiteFilter(grid) {
+	var selector = 'select#site.servcheckSiteFilter';
+	var filter   = $(selector);
+
+	if (!filter.length) {
+		return;
+	}
+
+	function apply() {
+		var site = servcheckDashSiteValue(filter);
+
+		if (site !== String($(grid).data('scope')) && filter.data('url')) {
+			servcheckDashLoad(filter.data('url') + encodeURIComponent(site));
+		}
+	}
+
+	if (filter.hasClass('select2-multi-count')) {
+		// unselect and select through select2's own event bus so the open
+		// dropdown's checkboxes redraw with the selection, as core does
+		$(document).off('.servcheckSite', selector)
+			.on('select2:select.servcheckSite', selector, function(event) {
+				var select   = $(this);
+				var instance = select.data('select2');
+
+				if (!instance) {
+					return;
+				}
+
+				if (String(event.params.data.id) === '-1') {
+					select.find('option:selected').not('[value="-1"]').each(function() {
+						instance.trigger('unselect', {data: {id: this.value, text: this.text, element: this}});
+					});
+				} else {
+					select.find('option[value="-1"]:selected').each(function() {
+						instance.trigger('unselect', {data: {id: '-1', text: this.text, element: this}});
+					});
+				}
+
+				if (instance.results && instance.results.setClasses) {
+					instance.results.setClasses();
+				}
+			})
+			.on('select2:unselect.servcheckSite', selector, function() {
+				var select   = $(this);
+				var instance = select.data('select2');
+				var all      = select.find('option[value="-1"]');
+
+				if (instance && all.length && !select.find('option:selected').length) {
+					instance.trigger('select', {data: {id: '-1', text: all.text(), element: all[0]}});
+				}
+
+				if (instance && instance.results && instance.results.setClasses) {
+					instance.results.setClasses();
+				}
+			})
+			.on('select2:close.servcheckSite', selector, function() {
+				// defer past select2's own close teardown
+				setTimeout(apply, 0);
+			});
+
+		return;
+	}
+
+	var previous = filter.val() || [];
+
+	function enforce() {
+		var next = servcheckDashSiteExclusive(previous, filter.val() || []);
+
+		filter.val(next);
+		previous = next;
+	}
+
+	if (typeof $.fn.multiselect === 'function') {
+		filter.multiselect({
+			selectedText: filter.data('selectedText'),
+			selectedList: 2,
+			header: false,
+			height: 'auto',
+			click: function() {
+				// the widget updates the select after this callback
+				setTimeout(function() {
+					enforce();
+					filter.multiselect('refresh');
+				}, 0);
+			},
+			close: apply
+		});
+	} else {
+		filter.off('change.servcheck').on('change.servcheck', function() {
+			enforce();
+			apply();
+		});
+	}
 }
 
 /* Wire the dashboard grid to the shared card chrome plus the plugin's extras. */
@@ -305,14 +441,8 @@ function initServcheckDashboard() {
 			});
 		}
 
-		// The Site picker re-renders the dashboard for the chosen Site.
-		document.querySelectorAll('select.servcheckDashPicker').forEach(function(picker) {
-			$(picker).off('change.servcheck').on('change.servcheck', function() {
-				if (this.value !== '' && picker.dataset.url) {
-					servcheckDashLoad(picker.dataset.url + encodeURIComponent(this.value));
-				}
-			});
-		});
+		// The Site filter re-renders the dashboard for the selected Sites.
+		servcheckDashSiteFilter(grid);
 
 		// A timespan preset goes through Cacti's session timespan, shared with the
 		// graph pages. 'Custom' is only shown while a custom range is active.

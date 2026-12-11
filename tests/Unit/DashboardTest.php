@@ -58,8 +58,8 @@ it('escapes check names, hosts and errors in the rendered cards', function () {
 		return str_contains($sql, 'FROM plugin_servcheck_test AS t') ? [$hostile] : [];
 	};
 
-	$grid   = servcheck_fleet_render_card('grid', -1);
-	$health = servcheck_fleet_render_card('health', -1);
+	$grid   = servcheck_fleet_render_card('grid', []);
+	$health = servcheck_fleet_render_card('health', []);
 
 	expect($grid)->toContain('data-card="grid" data-severity="down"')
 		->and($grid)->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
@@ -82,7 +82,7 @@ it('lets only the page remember the requested Site', function () {
 	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 10;
 
 	// a card refresh or layout save still in flight must not put an old Site back
-	expect(servcheck_fleet_resolve_site(false))->toBe(-1)
+	expect(servcheck_fleet_resolve_site(false))->toBe([])
 		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe(10);
 });
 
@@ -299,28 +299,115 @@ it('matches a check to a device by its host, without a port or IPv6 brackets', f
 	]);
 
 	expect($map)->toBe([1 => [10], 2 => [11], 3 => [], 4 => []])
-		->and(servcheck_fleet_scope_ids(10, $map))->toBe([1])
-		->and(servcheck_fleet_scope_ids(0, $map))->toBe([3, 4])
-		->and(servcheck_fleet_scope(-1))->toBe(['1=1', []]);
+		->and(servcheck_fleet_scope_ids([10], $map))->toBe([1])
+		->and(servcheck_fleet_scope_ids([0], $map))->toBe([3, 4])
+		->and(servcheck_fleet_scope_ids([0, 11], $map))->toBe([2, 3, 4])
+		->and(servcheck_fleet_scope_ids([12], $map))->toBe([])
+		->and(servcheck_fleet_scope([]))->toBe(['1=1', []]);
 });
 
-it('only accepts a Site the picker offers, falling back to All Sites', function () {
-	// the stub database holds no checks, so the picker offers All Sites alone
-	$_REQUEST['site'] = '0';
+it('counts a device without a Site, or whose Site was deleted, as No Site', function () {
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+		$GLOBALS['__test_site_hosts_query'] = [$sql, $params];
 
-	expect(servcheck_fleet_resolve_site())->toBe(-1)
-		->and($GLOBALS['__test_user_settings'])->not->toHaveKey('servcheck_dash_site');
+		return [['hostname' => 'gone.example.com', 'site_id' => '0'], ['hostname' => 'kept.example.com', 'site_id' => '5']];
+	};
+
+	$hosts = servcheck_fleet_site_hosts(['gone.example.com', 'kept.example.com']);
+
+	[$sql, $params] = $GLOBALS['__test_site_hosts_query'];
+
+	expect($sql)->toContain('h.site_id = 0 OR NOT EXISTS (SELECT 1 FROM sites AS ns WHERE ns.id = h.site_id) THEN 0')
+		->and($sql)->toContain('h.hostname IN (?, ?)')
+		->and($params)->toBe(['', 'gone.example.com', 'kept.example.com'])
+		->and(servcheck_fleet_site_hosts([]))->toBe([])
+		->and(servcheck_fleet_test_sites([
+			['id' => 1, 'hostname' => 'gone.example.com', 'ipaddress' => ''],
+			['id' => 2, 'hostname' => 'kept.example.com', 'ipaddress' => ''],
+		], $hosts))->toBe([1 => [], 2 => [5]]);
+
+	unset($GLOBALS['__test_site_hosts_query']);
+});
+
+it('normalizes Site lists, legacy single values and the all Sites forms', function () {
+	expect(servcheck_fleet_site_list('3,7,0,7'))->toBe([0, 3, 7])
+		->and(servcheck_fleet_site_list([7, '3', 3]))->toBe([3, 7])
+		->and(servcheck_fleet_site_list(5))->toBe([5])
+		->and(servcheck_fleet_site_list(' 4 , x, 1.5, -2,'))->toBe([4])
+		->and(servcheck_fleet_site_list('-1'))->toBe([])
+		->and(servcheck_fleet_site_list('3,-1'))->toBe([])
+		->and(servcheck_fleet_site_list(''))->toBe([])
+		->and(servcheck_fleet_site_list(null))->toBe([])
+		->and(servcheck_fleet_site_list([[1], '2']))->toBe([2])
+		->and(servcheck_fleet_site_value([]))->toBe('-1')
+		->and(servcheck_fleet_site_value([0, 3]))->toBe('0,3')
+		->and(servcheck_fleet_placeholders(3))->toBe('?, ?, ?');
+});
+
+it('matches no check for a Site scope that holds none', function () {
+	// the stub database holds no checks, so no check is in any Site
+	expect(servcheck_fleet_scope([0, 10]))->toBe(['1=0', []]);
+});
+
+it('keeps only existing Sites and No Site, remembering the page selection', function () {
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+		return str_contains($sql, 'FROM sites') ? array_values(array_map(function (int $id): array {
+			return ['id' => $id, 'name' => 'Site ' . $id];
+		}, array_intersect($params, [10, 12]))) : [];
+	};
+
+	$_REQUEST['site'] = '99,10,0';
+
+	expect(servcheck_fleet_resolve_site())->toBe([0, 10])
+		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe('0,10')
+		->and(servcheck_fleet_site_options([10, 99]))->toBe([-1 => 'All Sites', 0 => 'No Site', 10 => 'Site 10']);
 
 	$_REQUEST['site'] = '-1';
-	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 10;
 
-	expect(servcheck_fleet_resolve_site())->toBe(-1)
-		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe(-1);
+	expect(servcheck_fleet_resolve_site())->toBe([])
+		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe('-1');
 
+	// a single Site remembered before the filter took several is still honoured
 	unset($_REQUEST['site']);
+	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 12;
+
+	expect(servcheck_fleet_resolve_site())->toBe([12]);
+
 	$GLOBALS['__test_user_settings']['servcheck_dash_site'] = 99;
 
-	expect(servcheck_fleet_resolve_site())->toBe(-1);
+	expect(servcheck_fleet_resolve_site())->toBe([]);
+});
+
+it('renders the Site filter as a multiple select led by All Sites, with the selection kept', function () {
+	$options = [-1 => 'All Sites', 0 => 'No Site', 2 => 'Branch', 9 => 'Lab'];
+	$window  = ['begin' => 0, 'end' => 3600, 'custom' => false, 'preset' => 7];
+
+	ob_start();
+	servcheck_dash_toolbar(['options' => $options, 'selected' => [0, 9]], $window, [], [], 0);
+	$some = (string) ob_get_clean();
+
+	ob_start();
+	servcheck_dash_toolbar(['options' => $options, 'selected' => []], $window, [], [], 0);
+	$all = (string) ob_get_clean();
+
+	$select2 = file_exists($GLOBALS['config']['base_path'] . '/include/js/select2.js');
+
+	expect($some)->toContain('<select id="site" class="' . servcheck_dash_site_filter_class($select2) . '" multiple')
+		->and($some)->toContain('data-select-all-value="-1" data-select-all-text="All Sites"')
+		->and($some)->toMatch('~<option value="-1">All Sites</option><option value="0" selected>No Site</option><option value="2">Branch</option><option value="9" selected>Lab</option>~')
+		->and($all)->toContain('<option value="-1" selected>All Sites</option><option value="0">No Site</option>');
+});
+
+it('uses core select2 where Cacti ships it and jquery.multiselect elsewhere', function () {
+	expect(servcheck_dash_site_filter_class(true))->toBe('select2-multi-count servcheckSiteFilter')
+		->and(servcheck_dash_site_filter_class(false))->toBe('multiselect servcheckSiteFilter');
+});
+
+it('lists every card in the catalogue and drops the optional ones that do not apply', function () {
+	$catalog = servcheck_fleet_card_catalog();
+
+	expect(array_keys($catalog))->toBe(['health', 'availability', 'certs', 'grid', 'protocols', 'mix', 'alerting', 'failures', 'latency', 'slowest', 'triggers', 'offenders', 'pollers'])
+		->and(array_keys(servcheck_fleet_card_meta([0, 77])))->toBe(array_values(array_diff(array_keys($catalog), ['triggers', 'pollers'])));
 });
 
 it('draws the trend charts without core helpers', function () {

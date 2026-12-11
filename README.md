@@ -92,10 +92,13 @@ Tests are managed under **Management > Service Checker**. The tabs on that page 
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 
 ## Dashboard
-The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of one
-Cacti Site, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device whose
-hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no device
-with a Site are listed under **No Site**.
+The **Dashboard** tab under **Management > Service Checker** shows every service check, or the checks of the
+selected Cacti Sites, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device
+whose hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no
+device with an existing Site are listed under **No Site** (a device without a Site, or whose Site was deleted, counts
+as No Site). The **Site** filter takes several Sites (and **No Site**) at once. Its first option, **All Sites**, is
+exclusive: picking it clears the Sites, picking a Site clears it, and an empty selection falls back to it. Where Cacti
+ships select2 the filter is Cacti's own "N Selected" multi-select; older Cacti releases get jquery.multiselect.
 
 - Cards marked **now** show the current state: Service Health, the Status Grid (one tile per check, linked to its
   log history), Results by Protocol, Protocol Mix, Alert Coverage (enabled checks that would notify someone),
@@ -107,9 +110,37 @@ with a Site are listed under **No Site**.
   allows (90 days by default; Never keeps every entry); the cards say so when the
   timespan goes further, and compare with the previous timespan only while the log still holds it.
 
-Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Site and the
+Cards can be reordered, removed, re-added, expanded, opened in a dialog and refreshed. The layout, the Sites and the
 auto-refresh interval are remembered per user. On Cacti releases that do not ship the Card API files, the plugin
 loads its bundled copies (`js/cards.js`, `css/cards.css` and `css/card-widgets.css`).
+
+## Intropage integration
+When the Intropage plugin is installed, every Dashboard card is registered as an Intropage panel with the panel id
+`servcheck_fleet_<card>` (for example `servcheck_fleet_health` or `servcheck_fleet_grid`). The panels register when
+servcheck is installed, re-sync on each poller run (a cheap no-op while nothing changed) and unregister when servcheck
+is uninstalled; nothing happens while Intropage is absent.
+
+- The panels are system panels (refreshed by the poller every 5 minutes, the same data for every user); Intropage's
+  panel permissions decide who sees them.
+- Every panel takes one of Intropage's three columns (`quarter-panel`), except the Status Grid, which takes two
+  (`half-panel`). Every panel registers with the normal height; grow it with Intropage's height control.
+- Panel content fits the panel's rows the way Intropage's own panels do: the user's **Number of lines** setting
+  (5 by default), doubled or tripled for a double or triple height panel. Each table, list or bar row takes a row,
+  a row of summary tiles takes one (two tiles a row, four in the Status Grid), and a chart or gauge takes three.
+  Charts and notes go first when space is short, and a cut list ends with a muted **+N more** link to the Dashboard.
+  The Dashboard itself still shows every card in full.
+- A panel shows the card's body without the card toolbar, and its alarm follows the card's header state (error red,
+  warning yellow, OK green, otherwise grey). The log-based cards cover the last day. Intropage loads only the shared
+  Card API stylesheet, so a panel that uses the plugin's own classes starts with one link to `css/dashboard.css`
+  (versioned with the plugin version), whose rules are all scoped to `servcheck` classes and ids.
+- A card still too large for its panel data shows a short summary and a link to the Dashboard.
+- Closest to Duration Trigger and Checks by Data Collector show a "Not in use" notice when no check in the scope
+  needs them.
+- Each panel declares a `site` request variable (type `numeric_list` when the installed Intropage supports it,
+  otherwise `string`; default `-1`). Upgrading Intropage changes the definitions, so the next poller run re-registers
+  them with the new type. `-1` or empty means all Sites, `0` means No Site, a positive value is a Cacti site id, and
+  values combine as a comma separated list (for example `3,7,0`) or an array of ids passed as
+  `$panel['vars']['site']`.
 
 ## Graph template
 You can create graph for each test. How to and template is in templates directory. 

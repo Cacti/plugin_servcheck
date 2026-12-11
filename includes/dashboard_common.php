@@ -1114,10 +1114,26 @@ function servcheck_dash_print_refresh(int $seconds, string $page): void {
 }
 
 /**
- * Print the toolbar above the grid: the Site picker, the timespan presets and
- * custom From/To range, the add-card catalogue and the refresh controls.
+ * The classes of the Site filter: Cacti core's "N Selected" select2 widget
+ * (select2-multi-count, set up by core itself) where core ships select2, else
+ * jquery.multiselect (multiselect, which core's select styling skips).
  *
- * @param array    $site     The Site picker: options (value => label) and selected.
+ * @param bool $select2 Whether this Cacti ships select2.
+ *
+ * @return string
+ */
+function servcheck_dash_site_filter_class(bool $select2): string {
+	return ($select2 ? 'select2-multi-count' : 'multiselect') . ' servcheckSiteFilter';
+}
+
+/**
+ * Print the toolbar above the grid: the multi-select Site filter, the timespan
+ * presets and custom From/To range, the add-card catalogue and the refresh
+ * controls.
+ *
+ * @param array    $site     The Site filter: options (value => label, All
+ *                           Sites -1 first) and the selected site ids (none
+ *                           for all Sites).
  * @param array    $window   The resolved timespan window (see servcheck_fleet_window()).
  * @param string[] $absent   Card keys not currently on the page.
  * @param array    $meta     The card registry (key => title, ...).
@@ -1126,15 +1142,26 @@ function servcheck_dash_print_refresh(int $seconds, string $page): void {
  * @return void
  */
 function servcheck_dash_toolbar(array $site, array $window, array $absent, array $meta, int $refresh): void {
-	global $graph_timespans;
+	global $config, $graph_timespans;
 
 	print '<div class="ccToolbar servcheckDashToolbar">';
 
-	print '<label class="ccToolbarLabel" for="servcheck_dashboard_site">' . __esc('Site', 'servcheck') . '</label>';
-	print '<select id="servcheck_dashboard_site" class="servcheckDashPicker" data-url="servcheck_test.php?action=dashboard&amp;site=">';
+	print '<label class="ccToolbarLabel" for="site">' . __esc('Site', 'servcheck') . '</label>';
+
+	// a multiple select led by All Sites (-1), selected when no Site is; Cacti
+	// core's "N Selected" select2 widget where it ships select2, otherwise
+	// jquery.multiselect, wired by the dashboard adapter
+	$selected = array_map('strval', is_array($site['selected']) ? $site['selected'] : [$site['selected']]);
+	$selected = $selected === [] ? ['-1'] : $selected;
+
+	print '<select id="site" class="' . servcheck_dash_site_filter_class(file_exists($config['base_path'] . '/include/js/select2.js')) . '" multiple data-url="servcheck_test.php?action=dashboard&amp;site="'
+		. ' data-select-all-value="-1"'
+		. ' data-select-all-text="' . __esc('All Sites', 'servcheck') . '"'
+		. ' data-select-count-text="' . __esc('Selected', 'servcheck') . '"'
+		. ' data-selected-text="' . __esc('# Selected', 'servcheck') . '">';
 
 	foreach ($site['options'] as $value => $label) {
-		print '<option value="' . html_escape((string) $value) . '"' . ((string) $value === (string) $site['selected'] ? ' selected' : '') . '>' . html_escape($label) . '</option>';
+		print '<option value="' . html_escape((string) $value) . '"' . (in_array((string) $value, $selected, true) ? ' selected' : '') . '>' . html_escape($label) . '</option>';
 	}
 
 	print '</select>';

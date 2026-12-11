@@ -32,6 +32,7 @@
             <file>includes/functions.php</file>
             <file>includes/test_ssh.php</file>
             <file>includes/database.php</file>
+            <file>includes/intropage.php</file>
         </include>
     </source>
 </phpunit>

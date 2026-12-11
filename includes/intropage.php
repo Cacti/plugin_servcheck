@@ -182,13 +182,8 @@ function servcheck_intropage_sync(bool $force = false): void {
 
 		$result = intropage_register_panel($panel);
 
-		// a panel that was a system panel keeps its shared user 0 result row,
-		// which would go on serving every viewer the old unchecked render
 		if ($result === true && $old !== null && (int) ($old['level'] ?? 0) === 0 && (int) $panel['level'] !== 0) {
-			db_execute_prepared('DELETE FROM plugin_intropage_panel_data
-				WHERE panel_id = ?
-				AND user_id = 0',
-				[$panel['panel_id']]);
+			servcheck_intropage_migrate_system_rows($panel['panel_id']);
 		}
 
 		if ($result !== true) {
@@ -206,6 +201,70 @@ function servcheck_intropage_sync(bool $force = false): void {
 
 	if ($synced) {
 		set_config_option('servcheck_intropage_sync', $hash);
+	}
+}
+
+/**
+ * Move a former system panel to per-user results. Its shared user 0 result
+ * row would go on serving every viewer the old unchecked render, but users'
+ * dashboards place the panel by that row's id. Each user placing it gets an
+ * empty result row of their own, due at once so the poller fills it through
+ * the realm-checked update, the placements move to it keeping their layout,
+ * and the shared row goes.
+ *
+ * @param string $panel_id The Intropage panel id.
+ *
+ * @return void
+ */
+function servcheck_intropage_migrate_system_rows(string $panel_id): void {
+	$shared = db_fetch_assoc_prepared('SELECT id, priority, refresh_interval, trend_interval, height
+		FROM plugin_intropage_panel_data
+		WHERE panel_id = ?
+		AND user_id = 0',
+		[$panel_id]);
+
+	$own = db_fetch_assoc_prepared('SELECT id, user_id
+		FROM plugin_intropage_panel_data
+		WHERE panel_id = ?
+		AND user_id > 0',
+		[$panel_id]);
+
+	$own = array_column(is_array($own) ? $own : [], 'id', 'user_id');
+
+	foreach ((is_array($shared) ? $shared : []) as $row) {
+		$users = db_fetch_assoc_prepared('SELECT DISTINCT user_id
+			FROM plugin_intropage_panel_dashboard
+			WHERE panel_id = ?
+			AND user_id > 0',
+			[$row['id']]);
+
+		foreach ((is_array($users) ? $users : []) as $user) {
+			$user_id = (int) $user['user_id'];
+
+			if (!isset($own[$user_id])) {
+				db_execute_prepared("INSERT INTO plugin_intropage_panel_data
+					(panel_id, user_id, data, priority, alarm, refresh_interval, trend_interval, height, last_update)
+					VALUES (?, ?, '', ?, 'grey', ?, ?, ?, DATE_SUB(NOW(), INTERVAL ? SECOND))",
+					[$panel_id, $user_id, $row['priority'], $row['refresh_interval'], $row['trend_interval'], $row['height'], (int) $row['refresh_interval'] + 1]);
+
+				$own[$user_id] = (int) db_fetch_insert_id();
+			}
+
+			// IGNORE: the user may already place their own row on that dashboard
+			db_execute_prepared('UPDATE IGNORE plugin_intropage_panel_dashboard
+				SET panel_id = ?
+				WHERE panel_id = ?
+				AND user_id = ?',
+				[$own[$user_id], $row['id'], $user_id]);
+		}
+
+		db_execute_prepared('DELETE FROM plugin_intropage_panel_dashboard
+			WHERE panel_id = ?',
+			[$row['id']]);
+
+		db_execute_prepared('DELETE FROM plugin_intropage_panel_data
+			WHERE id = ?',
+			[$row['id']]);
 	}
 }
 

@@ -384,7 +384,7 @@ describe('Intropage panel realm', function () {
 			->and($saved['panel']['data'])->toContain('allowed-check');
 	});
 
-	it('drops the shared user 0 result of a former system panel and keeps a disabled panel disabled', function () {
+	it('moves a former system panel to per-user results without losing dashboard placements, and keeps a disabled panel disabled', function () {
 		servcheck_intropage_test_stub_api();
 
 		$panels = servcheck_intropage_panels();
@@ -393,15 +393,45 @@ describe('Intropage panel realm', function () {
 			return ['panel_id' => $panel['panel_id'], 'level' => $panel['panel_id'] === 'servcheck_fleet_health' ? 0 : 1, 'enabled' => $panel['panel_id'] === 'servcheck_fleet_mix' ? 0 : 1];
 		}, $panels);
 
+		// shared row 40 is placed by users 5 and 6; user 6 already has row 41
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+			if (str_contains($sql, 'AND user_id = 0') && $params === ['servcheck_fleet_health']) {
+				return [['id' => 40, 'priority' => 30, 'refresh_interval' => 300, 'trend_interval' => 0, 'height' => 'double']];
+			}
+
+			if (str_contains($sql, 'AND user_id > 0') && str_contains($sql, 'FROM plugin_intropage_panel_data')) {
+				return [['id' => 41, 'user_id' => 6]];
+			}
+
+			if (str_contains($sql, 'FROM plugin_intropage_panel_dashboard') && $params === [40]) {
+				return [['user_id' => 5], ['user_id' => 6]];
+			}
+
+			return [];
+		};
+		$GLOBALS['__test_insert_ids'] = [52];
+
 		servcheck_intropage_sync(true);
 
-		$deletes = array_values(array_filter($GLOBALS['__test_db_calls'], function ($call) {
-			return str_contains($call['sql'], 'DELETE FROM plugin_intropage_panel_data');
+		unset($GLOBALS['__test_insert_ids']);
+
+		$writes = array_values(array_filter($GLOBALS['__test_db_calls'], function ($call) {
+			return $call['fn'] === 'db_execute_prepared' && str_contains($call['sql'], 'plugin_intropage_panel_');
 		}));
 
-		expect($deletes)->toHaveCount(1)
-			->and($deletes[0]['sql'])->toContain('AND user_id = 0')
-			->and($deletes[0]['params'])->toBe(['servcheck_fleet_health'])
+		$calls = array_map(function ($call) {
+			return [strtok(trim($call['sql']), "\n"), $call['params']];
+		}, $writes);
+
+		expect($calls)->toBe([
+			['INSERT INTO plugin_intropage_panel_data', ['servcheck_fleet_health', 5, 30, 300, 0, 'double', 301]],
+			['UPDATE IGNORE plugin_intropage_panel_dashboard', [52, 40, 5]],
+			['UPDATE IGNORE plugin_intropage_panel_dashboard', [41, 40, 6]],
+			['DELETE FROM plugin_intropage_panel_dashboard', [40]],
+			['DELETE FROM plugin_intropage_panel_data', [40]],
+		])
+			->and($writes[0]['sql'])->toContain("'grey'")
+			->and($writes[0]['sql'])->toContain('DATE_SUB(NOW(), INTERVAL ? SECOND)')
 			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_mix'])->toBeFalse()
 			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_grid'])->toBeTrue();
 	});

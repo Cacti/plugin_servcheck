@@ -282,8 +282,9 @@ if (!function_exists('db_remove_column')) {
 }
 
 if (!function_exists('db_fetch_insert_id')) {
+	// a test may queue the ids of its inserts in $GLOBALS['__test_insert_ids']
 	function db_fetch_insert_id() {
-		return 1;
+		return isset($GLOBALS['__test_insert_ids']) ? array_shift($GLOBALS['__test_insert_ids']) : 1;
 	}
 }
 

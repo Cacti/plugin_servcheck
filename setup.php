@@ -421,34 +421,18 @@ function servcheck_replicate_out($data): array {
 
 		foreach ($tables as $table) {
 			$tdata[$table] = db_fetch_assoc('SELECT * FROM ' . $table);
+
+			if (!is_array($tdata[$table])) {
+				cacti_log('WARNING: Unable to read ' . $table . ', skipping servcheck replication', false, 'REPLICATE');
+
+				return $data;
+			}
 		}
 
-		// read after the credentials: a credential is only stored once its key is, so every row read above has its key
-		$keys = db_fetch_assoc_prepared('SELECT *
-			FROM settings_user
-			WHERE user_id = 1
-			AND name IN (?, ?)',
-			['servcheck_key_v2', 'servcheck_key']);
-
-		// without the keys, the credentials could not be decrypted on the remote
-		if (!is_array($keys)) {
-			cacti_log('WARNING: Unable to read the servcheck credential keys, skipping servcheck replication', false, 'REPLICATE');
+		if (!servcheck_replicate_keys($rcnn_id, $remote_poller_id, $tdata['plugin_servcheck_credential'])) {
+			cacti_log('WARNING: Unable to replicate the servcheck credential keys, skipping servcheck replication', false, 'REPLICATE');
 
 			return $data;
-		}
-
-		// merge only these rows so other user settings on the remote are kept
-		if (cacti_sizeof($keys)) {
-			replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);
-		}
-
-		$legacy_rows = array_filter((array) $tdata['plugin_servcheck_credential'], static fn($row) => !str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX));
-
-		if (!in_array('servcheck_key', array_column($keys, 'name'), true) && $legacy_rows === []) {
-			db_execute_prepared('DELETE FROM settings_user
-				WHERE user_id = 1
-				AND name = ?',
-				['servcheck_key'], true, $rcnn_id);
 		}
 
 		foreach ($tables as $table) {
@@ -457,6 +441,72 @@ function servcheck_replicate_out($data): array {
 	}
 
 	return $data;
+}
+
+/**
+ * Copies the credential keys a remote data collector needs for the
+ * credentials about to be replicated, merging only these rows into its
+ * settings_user, and confirms the remote holds them before the credentials
+ * are sent. The keys are read after the credentials: a credential is only
+ * stored once its key is, so every credential read has its key.
+ *
+ * @param mixed $rcnn_id          The remote database connection.
+ * @param int   $remote_poller_id The remote data collector.
+ * @param array $credentials      The plugin_servcheck_credential rows to replicate.
+ *
+ * @return bool True when the remote holds every key the credentials need.
+ */
+function servcheck_replicate_keys($rcnn_id, $remote_poller_id, array $credentials): bool {
+	$names = ['servcheck_key_v2', 'servcheck_key'];
+
+	$keys = db_fetch_assoc_prepared('SELECT *
+		FROM settings_user
+		WHERE user_id = 1
+		AND name IN (?, ?)',
+		$names);
+
+	if (!is_array($keys)) {
+		return false;
+	}
+
+	$values = array_column($keys, 'value', 'name');
+	$legacy = array_filter($credentials, static fn($row) => !str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX));
+
+	// the legacy key was removed after the credentials were read; the next replication sends converted rows
+	if ($legacy !== [] && !isset($values['servcheck_key'])) {
+		return false;
+	}
+
+	if ($keys !== []) {
+		replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);
+	}
+
+	$remote = db_fetch_assoc_prepared('SELECT name, value
+		FROM settings_user
+		WHERE user_id = 1
+		AND name IN (?, ?)',
+		$names, true, $rcnn_id);
+
+	if (!is_array($remote)) {
+		return false;
+	}
+
+	$remote_values = array_column($remote, 'value', 'name');
+
+	foreach ($values as $name => $value) {
+		if (($remote_values[$name] ?? null) !== $value) {
+			return false;
+		}
+	}
+
+	if (!isset($values['servcheck_key']) && isset($remote_values['servcheck_key'])) {
+		db_execute_prepared('DELETE FROM settings_user
+			WHERE user_id = 1
+			AND name = ?',
+			['servcheck_key'], true, $rcnn_id);
+	}
+
+	return true;
 }
 
 /**

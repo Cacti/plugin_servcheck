@@ -139,7 +139,7 @@ if (!function_exists('db_fetch_assoc')) {
 
 if (!function_exists('db_fetch_assoc_prepared')) {
 	function db_fetch_assoc_prepared($sql, $params = array(), $log = true, $db_conn = false) {
-		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, $params) : array();
+		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, $params, $db_conn) : array();
 	}
 }
 

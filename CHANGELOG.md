@@ -1,50 +1,44 @@
 # ChangeLog
 
-Documentation update (unreleased): Refresh README release/source compatibility,
-installation guidance and source-checked behavior.
+--- 1.0 ---
 
---- develop ---
-
-* security: Bind the CA, proxy and credential list filter as prepared-statement parameters, and group the proxy filter's name and hostname match
+* security#GHSA-4wq9-cmxp-93rp: Sanitize the CA, proxy and credential list filters and bind them as prepared-statement parameters, grouping the proxy filter's name and hostname match
+* security#GHSA-gw3w-vc47-r4wj: Require a CSRF-checked POST for the Tests list enable and disable actions and the Log History purge action
+* security: Add a version-safe CSP nonce (`plugin_servcheck_csp_nonce()`) to every inline `<script>` tag so pages stay compatible with Cacti's Content-Security-Policy nonce enforcement, while falling back cleanly on older Cacti releases that lack the `CactiSecureHeaders` class
+* security: Negotiate only TLS 1.2/1.3 for SMTP/IMAP/POP3 STARTTLS and implicit-TLS mail checks instead of `STREAM_CRYPTO_METHOD_TLS_CLIENT`, which also enables the weak TLS 1.0/1.1 protocols
+* security: Replace the confirmation pages' inline `onClick='cactiReturnTo()'` Cancel buttons with the CSP-safe `cactiReturnTo` class and move the filter rows selects' inline `onChange` handlers into the ready block (bound via change, not click) so the pages no longer trip Cacti's Content-Security-Policy script-src-attr directive
+* issue#146: Clean up multiline backslash escapes, unclosed `<i>` tag, typos, and singular/plural forms in `includes/arrays.php`, `servcheck_credential.php`, `servcheck_test.php`, `servcheck_ca.php`, and `servcheck_proxy.php`, give the plugin-owned strings in those files the `servcheck` text domain, fix the Clear statistics and Clear log button titles that read 'Duplicate item', regenerate `locales/po/cacti.pot` to include the certificate-expiry interval strings from `setup.php`, and move the repeated bulk action confirmation markup in `servcheck_test.php`, `servcheck_credential.php`, `servcheck_ca.php`, and `servcheck_proxy.php` into `servcheck_render_action_confirm()` with no behavior change, to keep new-code duplication under the project's quality gate
 * issue#160: Send the Tests list enable/disable and Log History purge actions as a CSRF-checked POST through `csrf_check()`, which every supported Cacti release provides, instead of the develop-only `csrf_guard()` that failed with a fatal error on Cacti 1.2.x
 * issue#161: Keep logs for the How long to keep logs period, or indefinitely with Never, instead of deleting every log entry older than 30 days on each poll; default the setting to 90 days and treat an unlisted stored value as 90 days
-* feature: Add a Service Check Dashboard tab built on the shared Cacti Card API, with a Site filter, Cacti's graph timespan (a preset or a custom From/To range) and a per-user auto-refresh interval. Live cards show service health, a status grid linked to each check's log history, results and mix by protocol, alert coverage, certificate expiry and checks per data collector; timespan cards show availability, failed runs against the previous timespan, response time by protocol, the slowest checks, the checks closest to their duration trigger and the top offenders. Every card says what it measures and over which period. The Card API files (`js/cards.js`, `css/cards.css`, `css/card-widgets.css`) are bundled and loaded only when Cacti core does not ship them
-* dev: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
-* compat: Replace constructs deprecated in PHP 8.5 (the no-op `curl_close()` calls in the service check tests); the replacements also run on PHP 8.2
-* compat: Detect whether Cacti provides phpseclib 3 or 4 and call the matching SSH, SFTP and key loader API, preferring phpseclib 3 when both are installed
-* issue#146: Clean up multiline backslash escapes, unclosed `<i>` tag, typos, and singular/plural forms in `includes/arrays.php`, `servcheck_credential.php`, `servcheck_test.php`, `servcheck_ca.php`, and `servcheck_proxy.php`, give the plugin-owned strings in those files the `servcheck` text domain, fix the Clear statistics and Clear log button titles that read 'Duplicate item', regenerate `locales/po/cacti.pot` to include the certificate-expiry interval strings from `setup.php`, and move the repeated bulk action confirmation markup in `servcheck_test.php`, `servcheck_credential.php`, `servcheck_ca.php`, and `servcheck_proxy.php` into `servcheck_render_action_confirm()` with no behavior change, to keep new-code duplication under the project's quality gate
-* dev: Run the CI poller with the shared runner group so RRD files and structured directories pass permission verification
-* feature: Add an option to set the interval of email notification instead of once daily, however, send the email notification everyday if the certificate expiry date is passed
-* feature: Add a Status column to the Tests list (right after Name) that shows each service check's current state as a colour-coded pill, reusing the status legend's solid colours so the badge stays legible on top of the row tint on every theme
-* security: Replace the confirmation pages' inline `onClick='cactiReturnTo()'` Cancel buttons with the CSP-safe `cactiReturnTo` class and move the filter rows selects' inline `onChange` handlers into the ready block (bound via change, not click) so the pages no longer trip Cacti's Content-Security-Policy script-src-attr directive
-* dev: Keep the status-legend chips equal width (sized to the longest label, laid out as a CSS grid so chips stay equal across wrapped rows) as the legend wraps responsively
-* dev: Measure CI coverage with xdebug instead of pcov so the plugin's own sources are instrumented (pcov auto-scopes to the Composer root and skipped cacti/plugins/, leaving the patch-coverage gate with nothing to measure)
-* dev: Enforce patch coverage of changed lines in CI and remove the inert COMPOSER_ROOT_VERSION env from the Pest step
-* feature: Add a configurable User-Agent setting for HTTP/HTTPS and other cURL based service checks, so outdated-browser blocking no longer rejects the plugin's requests
-* issue: Fix a fatal "Call to undefined function replicate_out()" by only re-registering hooks during an actual version upgrade and loading core lib/poller.php robustly before doing so
-* feature: Add readable, severity-highlighting stylesheets for every Cacti 1.2.x theme (classic, dark, midwinter, modern, paper-plane, paw, sunrise) and move them into a `css/` directory loaded via the `page_head` hook
-* security: Add a version-safe CSP nonce (`plugin_servcheck_csp_nonce()`) to every inline `<script>` tag so pages stay compatible with Cacti's Content-Security-Policy nonce enforcement, while falling back cleanly on older Cacti releases that lack the `CactiSecureHeaders` class
-* security: Sanitize and bind the filter search on the CA, proxy and credential pages
-* security: Require a CSRF token on the enable, disable and purge GET actions
-* dev: Bring the plugin to PHPStan level 8 with native return/parameter type declarations and fix the bugs it uncovered (duplicate credential-load block and undefined variables in the MQTT test, a credential lookup checking the wrong variable in the cURL/SSH/REST tests, an SSH private-key cleanup that never ran, a wrong variable in the poller warning, missing globals, dead bulk-action confirmation variables on the credential page, a mistyped credential key and duplicate form-field keys, and several unguarded database-row and certificate accesses)
-* dev: Ensure lib/poller.php is loaded wherever its functions (exec_background, replicate_out_table, unregister_process) are used rather than relying on it being included elsewhere
-* dev: Pin the CI database image and shared test dependencies, disable persisted checkout credentials, and limit workflow permissions and runtime
-* issue: Fix tests timeouts, improved error detection 
-* security: Negotiate only TLS 1.2/1.3 for SMTP/IMAP/POP3 STARTTLS and implicit-TLS mail checks instead of `STREAM_CRYPTO_METHOD_TLS_CLIENT`, which also enables the weak TLS 1.0/1.1 protocols
-* dev: De-duplicate the service-check runners by extracting shared helpers (`servcheck_load_credential()`, `servcheck_evaluate_search()`, and mail connect/TLS/certificate helpers) so credential handling, search-string evaluation and the mail handshake live in one place
-* dev: Add unit coverage for the shared network helpers and allowlist the network service-check includes in the patch-coverage gate, since they require live servers to exercise
-
---- 0.4 ---
-
-* feature: Add cpu/memory statistics
-* feature: Better process control
-* feature: Add return data size stats
-* feature: Add log retention
-* feature: Command run only for selected tests
-* feature: Add configurable test timeout
-* feature: Add Servcheck graph template
-* issue: Better themes support
+* issue: Add unit coverage for the shared network helpers and allowlist the network service-check includes in the patch-coverage gate, since they require live servers to exercise
+* issue: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
 * issue: Better plaintext DNS - return all A and AAAA records
+* issue: Better themes support
+* issue: Bring the plugin to PHPStan level 8 with native return/parameter type declarations and fix the bugs it uncovered (duplicate credential-load block and undefined variables in the MQTT test, a credential lookup checking the wrong variable in the cURL/SSH/REST tests, an SSH private-key cleanup that never ran, a wrong variable in the poller warning, missing globals, dead bulk-action confirmation variables on the credential page, a mistyped credential key and duplicate form-field keys, and several unguarded database-row and certificate accesses)
+* issue: De-duplicate the service-check runners by extracting shared helpers (`servcheck_load_credential()`, `servcheck_evaluate_search()`, and mail connect/TLS/certificate helpers) so credential handling, search-string evaluation and the mail handshake live in one place
+* issue: Detect whether Cacti provides phpseclib 3 or 4 and call the matching SSH, SFTP and key loader API, preferring phpseclib 3 when both are installed
+* issue: Enforce patch coverage of changed lines in CI and remove the inert COMPOSER_ROOT_VERSION env from the Pest step
+* issue: Ensure lib/poller.php is loaded wherever its functions (exec_background, replicate_out_table, unregister_process) are used rather than relying on it being included elsewhere
+* issue: Fix a fatal "Call to undefined function replicate_out()" by only re-registering hooks during an actual version upgrade and loading core lib/poller.php robustly before doing so
+* issue: Fix tests timeouts, improved error detection
+* issue: Keep the status-legend chips equal width (sized to the longest label, laid out as a CSS grid so chips stay equal across wrapped rows) as the legend wraps responsively
+* issue: Measure CI coverage with xdebug instead of pcov so the plugin's own sources are instrumented (pcov auto-scopes to the Composer root and skipped cacti/plugins/, leaving the patch-coverage gate with nothing to measure)
+* issue: Pin the CI database image and shared test dependencies, disable persisted checkout credentials, and limit workflow permissions and runtime
+* issue: Refresh the README's release and source compatibility, installation guidance and source-checked behavior
+* issue: Replace constructs deprecated in PHP 8.5 (the no-op `curl_close()` calls in the service check tests); the replacements also run on PHP 8.2
+* issue: Run the CI poller with the shared runner group so RRD files and structured directories pass permission verification
+* feature: Add a configurable User-Agent setting for HTTP/HTTPS and other cURL based service checks, so outdated-browser blocking no longer rejects the plugin's requests
+* feature: Add a Service Check Dashboard tab built on the shared Cacti Card API, with a Site filter, Cacti's graph timespan (a preset or a custom From/To range) and a per-user auto-refresh interval. Live cards show service health, a status grid linked to each check's log history, results and mix by protocol, alert coverage, certificate expiry and checks per data collector; timespan cards show availability, failed runs against the previous timespan, response time by protocol, the slowest checks, the checks closest to their duration trigger and the top offenders. Every card says what it measures and over which period. The Card API files (`js/cards.js`, `css/cards.css`, `css/card-widgets.css`) are bundled and loaded only when Cacti core does not ship them
+* feature: Add a Status column to the Tests list (right after Name) that shows each service check's current state as a colour-coded pill, reusing the status legend's solid colours so the badge stays legible on top of the row tint on every theme
+* feature: Add an option to set the interval of email notification instead of once daily, however, send the email notification everyday if the certificate expiry date is passed
+* feature: Add configurable test timeout
+* feature: Add cpu/memory statistics
+* feature: Add log retention
+* feature: Add readable, severity-highlighting stylesheets for every Cacti 1.2.x theme (classic, dark, midwinter, modern, paper-plane, paw, sunrise) and move them into a `css/` directory loaded via the `page_head` hook
+* feature: Add return data size stats
+* feature: Add Servcheck graph template
+* feature: Better process control
+* feature: Command run only for selected tests
 
 --- 0.3 ---
 

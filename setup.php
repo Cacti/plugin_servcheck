@@ -401,6 +401,8 @@ function servcheck_replicate_out($data): array {
 		include_once($config['library_path'] . '/poller.php');
 	}
 
+	require_once(__DIR__ . '/includes/functions.php');
+
 	$remote_poller_id = $data['remote_poller_id'];
 	$rcnn_id          = $data['rcnn_id'];
 	$class            = $data['class'];
@@ -415,26 +417,34 @@ function servcheck_replicate_out($data): array {
 	];
 
 	if ($class == 'all') {
-		// remote data collectors need the credential keys to decrypt the credentials replicated below;
-		// merge only these rows so other user settings on the remote are kept
+		$tdata = [];
+
+		foreach ($tables as $table) {
+			$tdata[$table] = db_fetch_assoc('SELECT * FROM ' . $table);
+		}
+
+		// read after the credentials: a credential is only stored once its key is, so every row read above has its key
 		$keys = db_fetch_assoc_prepared('SELECT *
 			FROM settings_user
 			WHERE user_id = 1
 			AND name IN (?, ?)',
 			['servcheck_key_v2', 'servcheck_key']);
 
-		// without the keys, the credentials replicated below could not be decrypted on the remote
+		// without the keys, the credentials could not be decrypted on the remote
 		if (!is_array($keys)) {
 			cacti_log('WARNING: Unable to read the servcheck credential keys, skipping servcheck replication', false, 'REPLICATE');
 
 			return $data;
 		}
 
+		// merge only these rows so other user settings on the remote are kept
 		if (cacti_sizeof($keys)) {
 			replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);
 		}
 
-		if (!in_array('servcheck_key', array_column($keys, 'name'), true)) {
+		$legacy_rows = array_filter((array) $tdata['plugin_servcheck_credential'], static fn($row) => !str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX));
+
+		if (!in_array('servcheck_key', array_column($keys, 'name'), true) && $legacy_rows === []) {
 			db_execute_prepared('DELETE FROM settings_user
 				WHERE user_id = 1
 				AND name = ?',
@@ -442,8 +452,7 @@ function servcheck_replicate_out($data): array {
 		}
 
 		foreach ($tables as $table) {
-			$tdata = db_fetch_assoc('SELECT * FROM ' . $table);
-			replicate_out_table($rcnn_id, $tdata, $table, $remote_poller_id);
+			replicate_out_table($rcnn_id, $tdata[$table], $table, $remote_poller_id);
 		}
 	}
 

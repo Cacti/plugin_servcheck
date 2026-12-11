@@ -129,6 +129,27 @@ it('replicates the credential keys without truncating remote user settings, and 
 		->and($deleted[0]['db_conn'])->toBe('remote');
 });
 
+it('reads the keys after the credentials and keeps the remote legacy key while legacy rows are replicated', function () {
+	$reads = array();
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function ($sql, $params) use (&$reads) {
+		$reads[] = str_contains($sql, 'settings_user') ? 'keys' : trim(substr($sql, strrpos($sql, ' ')));
+
+		return str_contains($sql, 'plugin_servcheck_credential') ? array(array('id' => 1, 'data' => 'legacy-cbc')) : array();
+	};
+
+	try {
+		servcheck_replicate_out(array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all'));
+	} finally {
+		unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	}
+
+	$deleted = array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared' && str_contains($call['sql'], 'DELETE FROM settings_user'));
+
+	expect(array_search('keys', $reads, true))->toBeGreaterThan(array_search('plugin_servcheck_credential', $reads, true))
+		->and($deleted)->toBe(array());
+});
+
 it('skips replication when the credential keys cannot be read', function () {
 	$data = array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all');
 

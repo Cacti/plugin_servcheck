@@ -765,6 +765,9 @@ function servcheck_run_test(array $test, bool $force): void {
  */
 function plugin_servcheck_send_notification(array $results, array $test, array $last_log): void {
 	global $httperrors;
+
+	$e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+
 	$notify_list    = [];
 	$notify_extra   = [];
 	$notify_account = [];
@@ -819,19 +822,19 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 			$message['0']['subject'] = '[Cacti servcheck - ' . $test['name'] . '] Service Down';
 		}
 
-		$message[0]['text']  = '<h3>' . $message[0]['subject'] . '</h3>' . PHP_EOL;
+		$message[0]['text']  = '<h3>' . $e($message[0]['subject']) . '</h3>' . PHP_EOL;
 		$message[0]['text'] .= '<table>' . PHP_EOL;
-		$message[0]['text'] .= '<tr><td>Hostname:</td><td>' . $test['hostname'] . '</td></tr>' . PHP_EOL;
+		$message[0]['text'] .= '<tr><td>Hostname:</td><td>' . $e($test['hostname']) . '</td></tr>' . PHP_EOL;
 
 		if (!is_null($test['path']) && $test['path'] != '') {
-			$message[0]['text'] .= '<tr><td>Path:</td><td>' . $test['path'] . '</td></tr>' . PHP_EOL;
+			$message[0]['text'] .= '<tr><td>Path:</td><td>' . $e($test['path']) . '</td></tr>' . PHP_EOL;
 		}
 
 		$message[0]['text'] .= '<tr><td>Status:</td><td>' . ($results['result'] == 'ok' ? 'Recovering' : 'Down') . '</td></tr>' . PHP_EOL;
 		$message[0]['text'] .= '<tr><td>Date:</td><td>' . date(date_time_format(), $results['time']) . '</td></tr>' . PHP_EOL;
 		$message[0]['text'] .= '<tr><td>Attempt:</td><td>' . $results['x'] . '/' . $test['attempt'] . '</td></tr>' . PHP_EOL;
 		$message[0]['text'] .= '<tr><td>Duration:</td><td>' . $results['duration'] . '</td></tr>' . PHP_EOL;
-		$message[0]['text'] .= '<tr><td>Error/Reason:</td><td> ' . $results['error'] . '</td></tr>' . PHP_EOL;
+		$message[0]['text'] .= '<tr><td>Error/Reason:</td><td> ' . $e($results['error']) . '</td></tr>' . PHP_EOL;
 
 		if ($test['certexpirenotify'] && $results['result'] == 'ok') {
 			if ($test['days_left'] < 0) {
@@ -846,11 +849,11 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		}
 
 		if (isset($results['curl_response'])) {
-			$message[0]['text'] .= '<tr><td>CURL response:</td><td>' . $results['curl_response'] . '</td></tr>' . PHP_EOL;
+			$message[0]['text'] .= '<tr><td>CURL response:</td><td>' . $e($results['curl_response']) . '</td></tr>' . PHP_EOL;
 		}
 
 		if ($test['notes'] != '') {
-			$message[0]['text'] .= '<tr><td>Notes:</td><td>' . $test['notes'] . '</td></tr>' . PHP_EOL;
+			$message[0]['text'] .= '<tr><td>Notes:</td><td>' . $e($test['notes']) . '</td></tr>' . PHP_EOL;
 		}
 
 		$message[0]['text'] .= '</table>' . PHP_EOL;
@@ -863,14 +866,14 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 			$message[1]['subject'] = '[Cacti servcheck - ' . $test['name'] . '] Service long duration detected';
 		}
 
-		$message[1]['text']  = '<h3>' . $message[1]['subject'] . '</h3>' . PHP_EOL;
+		$message[1]['text']  = '<h3>' . $e($message[1]['subject']) . '</h3>' . PHP_EOL;
 		$message[1]['text'] .= '<table>' . PHP_EOL;
 		$message[1]['text'] .= '<tr><td>Attempt:</td><td>' . $results['x'] . '/' . $test['attempt'] . '</td></tr>' . PHP_EOL;
 		$message[1]['text'] .= '<tr><td>Last three duration:</td><td>' . implode(', ', $test['durs']) . '</td></tr>' . PHP_EOL;
-		$message[1]['text'] .= '<tr><td>Hostname:</td><td>' . $test['hostname'] . '</td></tr>' . PHP_EOL;
+		$message[1]['text'] .= '<tr><td>Hostname:</td><td>' . $e($test['hostname']) . '</td></tr>' . PHP_EOL;
 
 		if ($test['notes'] != '') {
-			$message[1]['text'] .= '<tr><td>Notes:</td><td>' . $test['notes'] . '</td></tr>' . PHP_EOL;
+			$message[1]['text'] .= '<tr><td>Notes:</td><td>' . $e($test['notes']) . '</td></tr>' . PHP_EOL;
 		}
 
 		$message[1]['text'] .= '</table>' . PHP_EOL;
@@ -880,12 +883,12 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 	if ($test['notify_search']) {
 		$message[2]['subject'] = '[Cacti servcheck - ' . $test['name'] . '] Search result is different than last check';
 
-		$message[2]['text']  = '<h3>' . $message[2]['subject'] . '</h3>' . PHP_EOL;
+		$message[2]['text']  = '<h3>' . $e($message[2]['subject']) . '</h3>' . PHP_EOL;
 		$message[2]['text'] .= '<table>' . PHP_EOL;
-		$message[2]['text'] .= '<tr><td>Hostname:</td><td>' . $test['hostname'] . '</td></tr>' . PHP_EOL;
+		$message[2]['text'] .= '<tr><td>Hostname:</td><td>' . $e($test['hostname']) . '</td></tr>' . PHP_EOL;
 
 		if (!is_null($test['path']) && $test['path'] != '') {
-			$message[2]['text'] .= '<tr><td>Path:</td><td>' . $test['path'] . '</td></tr>' . PHP_EOL;
+			$message[2]['text'] .= '<tr><td>Path:</td><td>' . $e($test['path']) . '</td></tr>' . PHP_EOL;
 		}
 		$message[2]['text'] .= '<tr><td>Date:</td><td>' . date(date_time_format(), $results['time']) . '</td></tr>' . PHP_EOL;
 		$message[2]['text'] .= '<tr><td>Attempt:</td><td>' . $results['x'] . '/' . $test['attempt'] . '</td></tr>' . PHP_EOL;
@@ -894,7 +897,7 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		$message[2]['text'] .= '<tr><td>Actual search:</td><td>' . $results['result_search'] . '</td></tr>' . PHP_EOL;
 
 		if ($test['notes'] != '') {
-			$message[2]['text'] .= '<tr><td>Notes:</td><td>' . $test['notes'] . '</td></tr>' . PHP_EOL;
+			$message[2]['text'] .= '<tr><td>Notes:</td><td>' . $e($test['notes']) . '</td></tr>' . PHP_EOL;
 		}
 
 		$message[2]['text'] .= '</table>' . PHP_EOL;
@@ -909,13 +912,13 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 			$message[3]['subject'] = '[Cacti servcheck - ' . $test['name'] . '] Certificate will expire in less than ' . $cert_expiry_days . ' days, (days left: ' . $test['days_left'] . ')';
 		}
 
-		$message[3]['text']  = '<h3>' . ($message[3]['subject'] ?? '') . '</h3>' . PHP_EOL;
+		$message[3]['text']  = '<h3>' . $e($message[3]['subject'] ?? '') . '</h3>' . PHP_EOL;
 
 		$message[3]['text'] .= '<table>' . PHP_EOL;
-		$message[3]['text'] .= '<tr><td>Hostname:</td><td>' . $test['hostname'] . '</td></tr>' . PHP_EOL;
+		$message[3]['text'] .= '<tr><td>Hostname:</td><td>' . $e($test['hostname']) . '</td></tr>' . PHP_EOL;
 
 		if (!is_null($test['path']) && $test['path'] != '') {
-			$message[3]['text'] .= '<tr><td>Path:</td><td>' . $test['path'] . '</td></tr>' . PHP_EOL;
+			$message[3]['text'] .= '<tr><td>Path:</td><td>' . $e($test['path']) . '</td></tr>' . PHP_EOL;
 		}
 		$message[3]['text'] .= '<tr><td>Date:</td><td>' . date(date_time_format(), $results['time']) . '</td></tr>' . PHP_EOL;
 		$message[3]['text'] .= '<tr><td>Attempt:</td><td>' . $results['x'] . '/' . $test['attempt'] . '</td></tr>' . PHP_EOL;
@@ -930,7 +933,7 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		}
 
 		if ($test['notes'] != '') {
-			$message[3]['text'] .= '<tr><td>Notes:</td><td>' . $test['notes'] . '</td></tr>' . PHP_EOL;
+			$message[3]['text'] .= '<tr><td>Notes:</td><td>' . $e($test['notes']) . '</td></tr>' . PHP_EOL;
 		}
 
 		$message[3]['text'] .= '</table>' . PHP_EOL;
@@ -939,25 +942,11 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 	$to = array_merge($notify_list, $notify_account, $notify_extra);
 
 	if (cacti_sizeof($message)) {
-		if ($servcheck_send_email_separately != 'on') {
-			$addresses = implode(',', $to);
+		$recipients = $servcheck_send_email_separately != 'on' ? [implode(',', $to)] : $to;
 
-			foreach ($message as $m) {
-				if ($test['notify_format'] == 'plain') {
-					$m['text'] = strip_tags($m['text']);
-				}
-
-				plugin_servcheck_send_email($addresses, $m['subject'] ?? '', $m['text']);
-			}
-		} else {
-			foreach ($message as $m) {
-				if ($test['notify_format'] == 'plain') {
-					$m['text'] = strip_tags($m['text']);
-				}
-
-				foreach ($to as $u) {
-					plugin_servcheck_send_email($u, $m['subject'] ?? '', $m['text']);
-				}
+		foreach ($message as $m) {
+			foreach ($recipients as $u) {
+				plugin_servcheck_send_email($u, $m['subject'] ?? '', $m['text'], $test['notify_format'] != 'plain');
 			}
 		}
 	}
@@ -971,13 +960,14 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
  *
  * @param string $to      The recipient email address.
  * @param string $subject The email subject line.
- * @param string $message The HTML email body; a stripped-tags plain-
- *                        text alternative is derived from it
- *                        automatically.
+ * @param string $message The HTML email body, with interpolated values
+ *                        escaped; the plain-text body is derived from it.
+ * @param bool   $html    False to send only the plain-text body, with
+ *                        HTML disabled.
  *
  * @return void
  */
-function plugin_servcheck_send_email(string $to, string $subject, string $message): void {
+function plugin_servcheck_send_email(string $to, string $subject, string $message, bool $html = true): void {
 	$from_name  = read_config_option('settings_from_name');
 	$from_email = read_config_option('settings_from_email');
 
@@ -1000,9 +990,13 @@ function plugin_servcheck_send_email(string $to, string $subject, string $messag
 
 	$headers['User-Agent'] = 'Cacti-servcheck-v' . $v;
 
-	$message_text = strip_tags($message);
+	$message_text = html_entity_decode(strip_tags($message), ENT_QUOTES, 'UTF-8');
 
-	mailer($from, $to, '', '', '', $subject, $message, $message_text, '', $headers);
+	if ($html) {
+		mailer($from, $to, '', '', '', $subject, $message, $message_text, '', $headers);
+	} else {
+		mailer($from, $to, '', '', '', $subject, $message_text, $message_text, '', $headers, false);
+	}
 }
 
 /**

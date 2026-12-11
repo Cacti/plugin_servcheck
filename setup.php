@@ -57,9 +57,13 @@ function plugin_servcheck_install(): void {
 
 	api_plugin_register_realm('servcheck', 'servcheck_test.php,servcheck_credential.php,servcheck_curl_code.php,servcheck_proxy.php,servcheck_ca.php', __('Service Check Admin', 'servcheck'), 1);
 
+	require_once(__DIR__ . '/includes/functions.php');
 	require_once(__DIR__ . '/includes/database.php');
 
 	servcheck_setup_database();
+
+	// a fresh install already has the current schema and credential format
+	set_config_option('servcheck_upgrade_level', SERVCHECK_UPGRADE_LEVEL);
 }
 
 /**
@@ -121,7 +125,9 @@ function plugin_servcheck_upgrade(): bool {
 	// on every index.php/plugins.php/servcheck_test.php load, and the hook
 	// re-registration below calls api_plugin_replicate_config() -> replicate_out(),
 	// which fatals when core lib/poller.php is not loaded on that request.
-	if ($old == $new) {
+	// Builds of 1.0 made before the credential and host key changes report the
+	// same version, so the upgrade level must match as well.
+	if ($old == $new && read_config_option('servcheck_upgrade_level') == SERVCHECK_UPGRADE_LEVEL) {
 		return true;
 	}
 
@@ -151,6 +157,13 @@ function plugin_servcheck_upgrade(): bool {
 	if (!servcheck_upgrade_tables((string) $old)) {
 		return false;
 	}
+
+	// Re-encrypt while the pre-1.0 key remains; it is removed once nothing needs it
+	if (read_user_setting('servcheck_key', null, true, 1) !== null) {
+		servcheck_reencrypt_credentials();
+	}
+
+	set_config_option('servcheck_upgrade_level', SERVCHECK_UPGRADE_LEVEL);
 
 	// Set the new version
 	db_execute_prepared("UPDATE plugin_config
@@ -388,6 +401,8 @@ function servcheck_replicate_out($data): array {
 		include_once($config['library_path'] . '/poller.php');
 	}
 
+	require_once(__DIR__ . '/includes/functions.php');
+
 	$remote_poller_id = $data['remote_poller_id'];
 	$rcnn_id          = $data['rcnn_id'];
 	$class            = $data['class'];
@@ -402,13 +417,119 @@ function servcheck_replicate_out($data): array {
 	];
 
 	if ($class == 'all') {
+		$tdata = [];
+
 		foreach ($tables as $table) {
-			$tdata = db_fetch_assoc('SELECT * FROM ' . $table);
-			replicate_out_table($rcnn_id, $tdata, $table, $remote_poller_id);
+			$tdata[$table] = db_fetch_assoc('SELECT * FROM ' . $table);
+
+			if (!is_array($tdata[$table])) {
+				cacti_log('WARNING: Unable to read ' . $table . ', skipping servcheck replication', false, 'REPLICATE');
+
+				return $data;
+			}
 		}
+
+		if (!servcheck_replicate_keys($rcnn_id, $remote_poller_id, $tdata['plugin_servcheck_credential'])) {
+			cacti_log('WARNING: Unable to replicate the servcheck credential keys, skipping servcheck replication', false, 'REPLICATE');
+
+			return $data;
+		}
+
+		foreach ($tables as $table) {
+			replicate_out_table($rcnn_id, $tdata[$table], $table, $remote_poller_id);
+		}
+
+		servcheck_drop_remote_legacy_key($rcnn_id);
 	}
 
 	return $data;
+}
+
+/**
+ * Copies the credential keys a remote data collector needs for the
+ * credentials about to be replicated, merging only these rows into its
+ * settings_user, and confirms the remote holds them before the credentials
+ * are sent. The keys are read after the credentials: a credential is only
+ * stored once its key is, so every credential read has its key.
+ *
+ * @param mixed $rcnn_id          The remote database connection.
+ * @param int   $remote_poller_id The remote data collector.
+ * @param array $credentials      The plugin_servcheck_credential rows to replicate.
+ *
+ * @return bool True when the remote holds every key the credentials need.
+ */
+function servcheck_replicate_keys($rcnn_id, $remote_poller_id, array $credentials): bool {
+	$names = ['servcheck_key_v2', 'servcheck_key'];
+
+	$keys = db_fetch_assoc_prepared('SELECT *
+		FROM settings_user
+		WHERE user_id = 1
+		AND name IN (?, ?)',
+		$names);
+
+	if (!is_array($keys)) {
+		return false;
+	}
+
+	$values = array_column($keys, 'value', 'name');
+	$legacy = array_filter($credentials, static fn($row) => !str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX));
+
+	// the legacy key was removed after the credentials were read; the next replication sends converted rows
+	if ($legacy !== [] && !isset($values['servcheck_key'])) {
+		return false;
+	}
+
+	if ($keys !== []) {
+		replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);
+	}
+
+	$remote = db_fetch_assoc_prepared('SELECT name, value
+		FROM settings_user
+		WHERE user_id = 1
+		AND name IN (?, ?)',
+		$names, true, $rcnn_id);
+
+	if (!is_array($remote)) {
+		return false;
+	}
+
+	$remote_values = array_column($remote, 'value', 'name');
+
+	foreach ($values as $name => $value) {
+		if (($remote_values[$name] ?? null) !== $value) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * Removes the pre-1.0 credential key from a remote data collector once the
+ * main data collector no longer has it and the remote's replicated
+ * credentials no longer need it; otherwise cleanup waits for a later sync.
+ * Called after the credential table is replicated.
+ *
+ * @param mixed $rcnn_id The remote database connection.
+ *
+ * @return void
+ */
+function servcheck_drop_remote_legacy_key($rcnn_id): void {
+	if (read_user_setting('servcheck_key', null, true, 1) !== null) {
+		return;
+	}
+
+	$remaining = db_fetch_cell_prepared('SELECT COUNT(*)
+		FROM plugin_servcheck_credential
+		WHERE data NOT LIKE ?',
+		[SERVCHECK_CIPHER_PREFIX . '%'], '', true, $rcnn_id);
+
+	if ((string) $remaining === '0') {
+		db_execute_prepared('DELETE FROM settings_user
+			WHERE user_id = 1
+			AND name = ?',
+			['servcheck_key'], true, $rcnn_id);
+	}
 }
 
 /**

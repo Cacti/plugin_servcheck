@@ -71,6 +71,28 @@ it('reports success, updates the realm file list, re-registers hooks, and update
 	expect($finalUpdate[0]['params'])->toBe(array($info['version'], $info['author'], $info['homepage']));
 });
 
+it('re-encrypts credentials on an install already at this version until the upgrade level is recorded', function () {
+	$GLOBALS['__test_db_fetch_cell_return']          = plugin_servcheck_version()['version'];
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '0';
+	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode(random_bytes(32));
+	unset($GLOBALS['__test_config_options']['servcheck_upgrade_level']);
+
+	expect(plugin_servcheck_upgrade())->toBeTrue();
+
+	$keyCleanup = array_filter($GLOBALS['__test_db_calls'], function ($call) {
+		return $call['fn'] === 'db_execute_prepared' && stripos($call['sql'], 'DELETE FROM settings_user') !== false;
+	});
+
+	expect($keyCleanup)->toHaveCount(1)
+		->and($GLOBALS['__test_config_options']['servcheck_upgrade_level'])->toBe(SERVCHECK_UPGRADE_LEVEL);
+
+	$GLOBALS['__test_db_calls'] = array();
+	unset($GLOBALS['__test_user_settings']['servcheck_key']);
+
+	expect(plugin_servcheck_upgrade())->toBeTrue()
+		->and(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared'))->toBe(array());
+});
+
 it('does not run either version-gated migration cascade once already past both checkpoints', function () {
 	plugin_servcheck_upgrade();
 

@@ -119,6 +119,11 @@ it('runs commands and SFTP listings through the phpseclib version that Cacti doe
 		$test['path'] = '/missing';
 
 		expect(ssh_try($test + ['type' => 'ssh_sftp'], $version)['error'])->toBe('SSH operation failed');
+
+		$pinned = ssh_try($test + ['type' => 'ssh_command', 'ssh_hostkey' => 'SHA256:' . str_repeat('A', 43)], $version);
+
+		expect($pinned['result'])->toBe('error')
+			->and($pinned['error'])->toContain('SSH host key mismatch');
 	} finally {
 		[$GLOBALS['__test_user_settings'], $GLOBALS['__test_db_fetch_row_prepared_return'], $GLOBALS['__test_db_fetch_cell_prepared_return']] = $saved;
 	}
@@ -147,4 +152,71 @@ final class ServcheckFixtureSshClient {
 	public function login(string $user, $credential): bool { return $user === 'fixture'; }
 	public function exec(string $command): string { return 'READY'; }
 	public function nlist(string $path): array|false { return $path === '/fixture' ? ['READY'] : false; }
+	public function getServerPublicHostKey(): string { return 'ssh-ed25519 ' . base64_encode('fixture-host-key'); }
 }
+
+it('records the host key on first use and refuses a different one before login', function () {
+	$ssh         = new class () {
+		public function getServerPublicHostKey(): string { return 'ssh-ed25519 ' . base64_encode('fixture-host-key'); }
+	};
+	$fingerprint = 'SHA256:' . rtrim(base64_encode(hash('sha256', 'fixture-host-key', true)), '=');
+
+	$GLOBALS['__test_db_calls'] = [];
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = $fingerprint;
+	$results = ['error' => ''];
+
+	expect(servcheck_ssh_fingerprint('ssh-ed25519 ' . base64_encode('fixture-host-key')))->toBe($fingerprint)
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeTrue();
+
+	$recorded = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared'));
+
+	expect($recorded[0]['params'])->toBe([$fingerprint, 9])
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => $fingerprint], $results))->toBeTrue()
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => 'SHA256:' . str_repeat('A', 43)], $results))->toBeFalse()
+		->and($results['error'])->toContain('SSH host key mismatch');
+
+	// another worker recorded a different key first
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = 'SHA256:' . str_repeat('B', 43);
+
+	expect(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeFalse()
+		->and($results['error'])->toContain('SSH host key mismatch');
+
+	$GLOBALS['__test_db_execute_prepared_handler'] = fn() => false;
+
+	try {
+		expect(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeFalse()
+			->and($results['error'])->toBe('Cannot record the SSH host key on the main data collector');
+	} finally {
+		unset($GLOBALS['__test_db_execute_prepared_handler']);
+	}
+
+	// a remote data collector records the pin in the main database, or refuses without it
+	$GLOBALS['config']['poller_id'] = 2;
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = $fingerprint;
+
+	try {
+		$GLOBALS['remote_db_cnn_id'] = null;
+		$offline = servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results);
+
+		$GLOBALS['__test_db_calls']  = [];
+		$GLOBALS['remote_db_cnn_id'] = 'main';
+		$online = servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results);
+	} finally {
+		unset($GLOBALS['config']['poller_id'], $GLOBALS['remote_db_cnn_id']);
+	}
+
+	$central = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => in_array($call['fn'], ['db_execute_prepared', 'db_fetch_cell_prepared'], true)));
+
+	expect($offline)->toBeFalse()
+		->and($online)->toBeTrue()
+		->and($central)->toHaveCount(2)
+		->and(array_column($central, 'db_conn'))->toBe(['main', 'main']);
+
+	$silent = new class () {
+		public function getServerPublicHostKey(): bool { return false; }
+	};
+
+	expect(servcheck_ssh_fingerprint('ssh-ed25519'))->toBe('')
+		->and(servcheck_ssh_verify_host_key($silent, ['id' => 9, 'ssh_hostkey' => $fingerprint], $results))->toBeFalse()
+		->and($results['error'])->toBe('Cannot read the SSH host key');
+});

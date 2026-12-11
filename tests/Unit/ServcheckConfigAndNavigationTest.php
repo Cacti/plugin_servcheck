@@ -103,3 +103,102 @@ it('does not replicate when the class is not "all"', function () {
 
 	expect($result)->toBe($data);
 });
+
+/*
+ * Replicates a full ('all') sync for servcheck_replicate_out(), answering the
+ * local and remote settings_user reads and the servcheck table reads.
+ */
+function servcheck_test_replicate($local_keys, $remote_keys, $credentials = array(), $failing_table = '') {
+	$GLOBALS['__test_db_reads'] = array();
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function ($sql, $params, $db_conn = false) use ($local_keys, $remote_keys, $credentials, $failing_table) {
+		if (str_contains($sql, 'settings_user')) {
+			$GLOBALS['__test_db_reads'][] = $db_conn === false ? 'keys' : 'remote keys';
+
+			return $db_conn === false ? $local_keys : $remote_keys;
+		}
+
+		$table = trim(substr($sql, strrpos($sql, ' ')));
+		$GLOBALS['__test_db_reads'][] = $table;
+
+		if ($table === $failing_table) {
+			return false;
+		}
+
+		return $table === 'plugin_servcheck_credential' ? $credentials : array();
+	};
+
+	try {
+		return servcheck_replicate_out(array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all'));
+	} finally {
+		unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	}
+}
+
+function servcheck_test_replicated_tables(): array {
+	return array_column(array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'replicate_out_table')), 'table');
+}
+
+function servcheck_test_remote_deletes(): array {
+	return array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared' && str_contains($call['sql'], 'DELETE FROM settings_user')));
+}
+
+it('replicates and verifies the keys after reading the credentials, then drops a removed legacy key', function () {
+	$key = array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => 'new');
+
+	unset($GLOBALS['__test_user_settings']['servcheck_key']);
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '0';
+
+	servcheck_test_replicate(array($key), array($key), array(array('id' => 1, 'data' => 'v2:abc')));
+
+	$replicated = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'replicate_out_table'));
+	$order      = array_keys(array_filter($GLOBALS['__test_db_calls'], fn($call) => ($call['table'] ?? '') === 'plugin_servcheck_credential' || str_contains($call['sql'] ?? '', 'DELETE FROM settings_user')));
+	$deleted    = servcheck_test_remote_deletes();
+
+	expect(array_search('keys', $GLOBALS['__test_db_reads'], true))->toBeGreaterThan(array_search('plugin_servcheck_credential', $GLOBALS['__test_db_reads'], true))
+		->and($replicated[0]['table'])->toBe('settings_user')
+		->and($replicated[0]['truncate'])->toBeFalse()
+		->and($replicated[0]['data'])->toBe(array($key))
+		->and($deleted)->toHaveCount(1)
+		->and($deleted[0]['db_conn'])->toBe('remote')
+		->and($order[0])->toBeLessThan($order[1]);
+});
+
+it('keeps the remote legacy key while the main collector or the remote credentials still need it', function (bool $local_legacy, string $remote_legacy_rows) {
+	$keys = array(array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => 'new'));
+
+	if ($local_legacy) {
+		$GLOBALS['__test_user_settings']['servcheck_key'] = 'old';
+		$keys[] = array('user_id' => 1, 'name' => 'servcheck_key', 'value' => 'old');
+	} else {
+		unset($GLOBALS['__test_user_settings']['servcheck_key']);
+	}
+
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = $remote_legacy_rows;
+
+	try {
+		servcheck_test_replicate($keys, $keys, $local_legacy ? array(array('id' => 1, 'data' => 'legacy-cbc')) : array());
+	} finally {
+		unset($GLOBALS['__test_user_settings']['servcheck_key']);
+	}
+
+	expect(servcheck_test_replicated_tables())->toContain('plugin_servcheck_credential')
+		->and(servcheck_test_remote_deletes())->toBe(array());
+})->with(array(
+	'main still has the legacy key' => array(true, '0'),
+	'remote rows not yet converted' => array(false, '1'),
+));
+
+it('skips replication when the keys cannot be confirmed on the remote', function ($local, $remote, $credentials, $failing) {
+	$data = array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all');
+
+	expect(servcheck_test_replicate($local, $remote, $credentials, $failing))->toBe($data)
+		->and(servcheck_test_replicated_tables())->not->toContain('plugin_servcheck_credential')
+		->and(servcheck_test_remote_deletes())->toBe(array());
+})->with(array(
+	'local key read fails'        => array(false, array(), array(), ''),
+	'table read fails'            => array(array(), array(), array(), 'plugin_servcheck_credential'),
+	'legacy key already removed'  => array(array(array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => 'new')), array(), array(array('id' => 1, 'data' => 'legacy-cbc')), ''),
+	'remote key read fails'       => array(array(array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => 'new')), false, array(), ''),
+	'remote key does not match'   => array(array(array('user_id' => 1, 'name' => 'servcheck_key_v2', 'value' => 'new')), array(array('name' => 'servcheck_key_v2', 'value' => 'stale')), array(), ''),
+));

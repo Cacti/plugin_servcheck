@@ -97,6 +97,12 @@ function ssh_try(array $test, ?int $phpseclib = null): array {
 		$ssh->enableQuietMode();
 		$ssh->setTimeout($timeout);
 
+		if (!servcheck_ssh_verify_host_key($ssh, $test, $results)) {
+			servcheck_debug('Error: ' . $results['error']);
+
+			return $results;
+		}
+
 		if (!servcheck_load_credential($test, $cred, $credential, $cred_error)) {
 			$results['result'] = 'error';
 			$results['error']  = $cred_error;
@@ -291,4 +297,113 @@ function servcheck_ssh_error(object $ssh, int $phpseclib, string $fallback): str
 	$message = $phpseclib === 3 ? $ssh->getLastError() : '';
 
 	return $message ?: $fallback;
+}
+
+/**
+ * The OpenSSH-style SHA256 fingerprint of a host key in 'type base64' form.
+ *
+ * @param string $hostkey The host key as returned by getServerPublicHostKey().
+ *
+ * @return string The fingerprint, e.g. 'SHA256:...', or '' when malformed.
+ */
+function servcheck_ssh_fingerprint(string $hostkey): string {
+	$parts = explode(' ', trim($hostkey));
+	$blob  = base64_decode($parts[1] ?? '', true);
+
+	if (!is_string($blob) || $blob === '') {
+		return '';
+	}
+
+	return 'SHA256:' . rtrim(base64_encode(hash('sha256', $blob, true)), '=');
+}
+
+/**
+ * Checks the server host key against the test's pinned fingerprint before
+ * any credential is sent. With no fingerprint pinned, the presented key is
+ * recorded for the test (trust on first use).
+ *
+ * @param object $ssh     The phpseclib SSH2 or SFTP client.
+ * @param array  $test    The plugin_servcheck_test row.
+ * @param array  $results The check result; 'error' is set on failure.
+ *
+ * @return bool True when the host key is trusted.
+ */
+function servcheck_ssh_verify_host_key(object $ssh, array $test, array &$results): bool {
+	$hostkey = servcheck_network_call(static fn() => $ssh->getServerPublicHostKey(), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning);
+	$fingerprint = is_string($hostkey) ? servcheck_ssh_fingerprint($hostkey) : '';
+
+	if ($fingerprint === '') {
+		$results['error'] = $network_warning ?: 'Cannot read the SSH host key';
+
+		return false;
+	}
+
+	$pinned = (string) ($test['ssh_hostkey'] ?? '');
+
+	if ($pinned === '') {
+		if (empty($test['id'])) {
+			return true;
+		}
+
+		$pinned = servcheck_ssh_record_host_key((int) $test['id'], $fingerprint);
+
+		if ($pinned === '') {
+			$results['error'] = 'Cannot record the SSH host key on the main data collector';
+
+			return false;
+		}
+	}
+
+	if (!hash_equals($pinned, $fingerprint)) {
+		$results['error'] = 'SSH host key mismatch, expected ' . $pinned . ' but the server presented ' . $fingerprint;
+
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * Records a host key fingerprint for a test that has none, in the main
+ * data collector's database so replication to remote data collectors
+ * cannot discard it, and returns the fingerprint stored there, which may be
+ * one another worker recorded first.
+ *
+ * @param int    $test_id     The plugin_servcheck_test.id.
+ * @param string $fingerprint The fingerprint the server presented.
+ *
+ * @return string The stored fingerprint, or '' when it cannot be recorded.
+ *
+ * @global array      $config           Cacti configuration; 'poller_id' identifies a remote data collector.
+ * @global mixed|null $remote_db_cnn_id The main database connection on a remote data collector.
+ */
+function servcheck_ssh_record_host_key(int $test_id, string $fingerprint): string {
+	global $config, $remote_db_cnn_id;
+
+	$cnn = false;
+
+	if (($config['poller_id'] ?? 1) > 1) {
+		if (empty($remote_db_cnn_id)) {
+			return '';
+		}
+
+		$cnn = $remote_db_cnn_id;
+	}
+
+	$saved = db_execute_prepared('UPDATE plugin_servcheck_test
+		SET ssh_hostkey = ?
+		WHERE id = ?
+		AND ssh_hostkey = ""',
+		[$fingerprint, $test_id], true, $cnn);
+
+	$stored = $saved ? (string) db_fetch_cell_prepared('SELECT ssh_hostkey
+		FROM plugin_servcheck_test
+		WHERE id = ?',
+		[$test_id], '', true, $cnn) : '';
+
+	if ($stored === $fingerprint) {
+		cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test_id, false, 'SERVCHECK');
+	}
+
+	return $stored;
 }

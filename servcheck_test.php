@@ -42,6 +42,7 @@ $servcheck_actions_menu = [
 ];
 
 set_default_action();
+servcheck_guard_post_actions();
 
 $servcheck_dashboard_ajax = [
 	'dashboard_card'    => 'servcheck_fleet_card_ajax',
@@ -358,6 +359,17 @@ function form_save(): void {
 			}
 		}
 
+		if ($category == 'ssh' || ($save['type'] ?? '') == 'ftp_scp') {
+			$hostkey = trim(get_nfilter_request_var('ssh_hostkey'));
+
+			if ($hostkey == '' || preg_match('#^SHA256:[A-Za-z0-9+/]{43}$#', $hostkey)) {
+				$save['ssh_hostkey'] = $hostkey;
+			} else {
+				$_SESSION['sess_error_fields']['ssh_hostkey'] = 'ssh_hostkey';
+				raise_message(3);
+			}
+		}
+
 		if (isset_request_var('notes')) {
 			$save['notes'] = get_nfilter_request_var('notes');
 		}
@@ -368,7 +380,7 @@ function form_save(): void {
 			$save['requiresauth'] = '';
 		}
 
-		if (isset_request_var('checkcert')) {
+		if (isset_request_var('checkcert') && servcheck_uses_tls($save['type'] ?? '')) {
 			$save['checkcert'] = 'on';
 		} else {
 			$save['checkcert'] = '';
@@ -484,7 +496,7 @@ function servcheck_data_edit(): void {
 			$data = [];
 		}
 
-		$header_label = __('Test [edit: %s]', $data['name'] ?? '', 'servcheck');
+		$header_label = __('Test [edit: %s]', html_escape($data['name'] ?? ''), 'servcheck');
 	} else {
 		$header_label = __('Test [new]', 'servcheck');
 	}
@@ -610,6 +622,7 @@ function servcheck_data_edit(): void {
 		$('#row_hostname').hide();
 		$('#row_snmp_oid').hide();
 		$('#row_ssh_command').hide();
+		$('#row_ssh_hostkey').hide();
 		$('#row_cred_id').hide();
 
 		$('#specific_help').html(servcheck_help[test_type]);
@@ -680,12 +693,20 @@ function servcheck_data_edit(): void {
 					$('#row_cred_id').hide();
 				}
 
+				if (service == 'scp') {
+					$('#row_ssh_hostkey').show();
+				}
+
 				break;
 
 			case 'smb':
 				$('#row_path').show();
 				$('#row_hostname').show();
 				$('#row_cred_id').show();
+
+				if (service == 'smbs') {
+					$('#row_checkcert').show();
+				}
 
 				break;
 
@@ -713,6 +734,7 @@ function servcheck_data_edit(): void {
 			case 'ssh':
 				$('#row_hostname').show();
 				$('#row_cred_id').show();
+				$('#row_ssh_hostkey').show();
 
 				if (service == 'command') {
 					$('#row_ssh_command').show();
@@ -976,15 +998,15 @@ function servcheck_show_history(): void {
 
 			print "<tr class='tableRow selectable $style' id='line{$row['id']}'>";
 
-			form_selectable_cell($row['last_check'], $row['id']);
-			form_selectable_cell($row['name'], $row['id']);
+			form_selectable_cell(html_escape($row['last_check']), $row['id']);
+			form_selectable_cell(html_escape($row['name']), $row['id']);
 			form_selectable_cell($row['attempt'], $row['id']);
-			form_selectable_cell($res, $row['id']);
+			form_selectable_cell(html_escape($res), $row['id']);
 			form_selectable_cell($text_result_search[$row['result_search']], $row['id']);
 
 			form_selectable_cell($row['duration'], $row['id'], '', 'right');
 			form_selectable_cell($days, $row['id']);
-			form_selectable_cell($row['curl_response'], $row['id']);
+			form_selectable_cell(html_escape($row['curl_response']), $row['id']);
 			form_selectable_cell($row['returned_data_size'] . ' b', $row['id']);
 			form_selectable_cell($row['cpu_user'] . ' / ' . $row['cpu_system'] . ' / ' . $row['memory'] . 'MB', $row['id'], '', 'right');
 			form_end_row();
@@ -1120,26 +1142,27 @@ function data_list(): void {
 		$sql_order = 'ORDER BY `cpu_user` DESC, `cpu_system` DESC, `memory` DESC';
 	}
 
-	$sql_limit = ' LIMIT ' . ($rows * (get_request_var('page') - 1)) . ',' . $rows;
+	$sql_limit  = ' LIMIT ' . ($rows * (get_request_var('page') - 1)) . ',' . $rows;
+	$sql_params = [];
 
 	if (get_request_var('rfilter') != '') {
 		$sql_where .= ($sql_where == '' ? 'WHERE ' : ' AND ') .
-			'name RLIKE \'' . get_request_var('rfilter') . '\' OR ' .
-			'path RLIKE \'' . get_request_var('rfilter') . '\' OR ' .
-			'search RLIKE \'' . get_request_var('rfilter') . '\' OR ' .
-			'search_maint RLIKE \'' . get_request_var('rfilter') . '\' OR ' .
-			'search_failed RLIKE \'' . get_request_var('rfilter') . '\'';
+			'(name RLIKE ? OR path RLIKE ? OR search RLIKE ? OR search_maint RLIKE ? OR search_failed RLIKE ?)';
+
+		$sql_params = array_fill(0, 5, get_request_var('rfilter'));
 	}
 
-	$result = db_fetch_assoc("SELECT *
+	$result = db_fetch_assoc_prepared("SELECT *
 		FROM plugin_servcheck_test
 		$sql_where
 		$sql_order
-		$sql_limit");
+		$sql_limit",
+		$sql_params);
 
-	$total_rows = db_fetch_cell("SELECT COUNT(id)
+	$total_rows = db_fetch_cell_prepared("SELECT COUNT(id)
 		FROM plugin_servcheck_test
-		$sql_where");
+		$sql_where",
+		$sql_params);
 
 	$display_text = [
 		'nosort' => [
@@ -1264,7 +1287,7 @@ function data_list(): void {
 				</a>
 			</td>";
 
-			form_selectable_cell($row['name'], $row['id']);
+			form_selectable_cell(html_escape($row['name']), $row['id']);
 
 			$state_key   = substr($style, strlen('servcheck_'));
 			$state_label = $servcheck_states[$state_key] ?? $state_key;
@@ -1288,7 +1311,7 @@ function data_list(): void {
 			}
 
 			form_selectable_cell($row['triggered'] == '0' ? __('No', 'servcheck') . $tmp : __('Yes', 'servcheck') . $tmp, $row['id'], '', 'right');
-			form_selectable_cell(substr($res, 0, 30), $row['id'], '', 'right', $res);
+			form_selectable_cell(html_escape(substr($res, 0, 30)), $row['id'], '', 'right', $res);
 			form_selectable_cell($text_result_search[$row['last_result_search']], $row['id'], '', 'right');
 			form_selectable_cell(round($row['cpu_user'], 2) . ' / ' . round($row['cpu_system'], 2) . ' / ' . $row['memory'] . 'MB', $row['id'], '', 'right');
 			form_checkbox_cell($row['id'], $row['id']);

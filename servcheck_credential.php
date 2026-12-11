@@ -36,6 +36,7 @@ $servcheck_actions_menu = [
 ];
 
 set_default_action();
+servcheck_guard_post_actions();
 
 switch (get_request_var('action')) {
 	case 'save':
@@ -463,7 +464,7 @@ function servcheck_data_edit(): void {
 			$data = [];
 		}
 
-		$header_label = __('Credential [edit: %s]', $data['name'] ?? '', 'servcheck');
+		$header_label = __('Credential [edit: %s]', html_escape($data['name'] ?? ''), 'servcheck');
 
 		$decrypted = servcheck_decrypt_credential($data['id'] ?? 0);
 
@@ -817,7 +818,7 @@ function data_list(): void {
 
 			form_alternate_row('line' . $row['id'], false, $disabled);
 
-			form_selectable_cell("<a class='linkEditMain' href='" . html_escape(htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false&action=edit&id=' . $row['id']) . "'>" . $row['name'] . '</a>', $row['id']);
+			form_selectable_cell("<a class='linkEditMain' href='" . html_escape(htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false&action=edit&id=' . $row['id']) . "'>" . html_escape($row['name']) . '</a>', $row['id']);
 			form_selectable_cell($credential_types[$row['type']], $row['id']);
 			form_selectable_cell($row['used'], $row['id']);
 			form_checkbox_cell($row['name'], $row['id'], $disabled);

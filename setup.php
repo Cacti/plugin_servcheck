@@ -423,7 +423,12 @@ function servcheck_replicate_out($data): array {
 			AND name IN (?, ?)',
 			['servcheck_key_v2', 'servcheck_key']);
 
-		$keys = is_array($keys) ? $keys : [];
+		// without the keys, the credentials replicated below could not be decrypted on the remote
+		if (!is_array($keys)) {
+			cacti_log('WARNING: Unable to read the servcheck credential keys, skipping servcheck replication', false, 'REPLICATE');
+
+			return $data;
+		}
 
 		if (cacti_sizeof($keys)) {
 			replicate_out_table($rcnn_id, $keys, 'settings_user', $remote_poller_id, false);

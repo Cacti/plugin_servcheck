@@ -128,3 +128,20 @@ it('replicates the credential keys without truncating remote user settings, and 
 		->and($deleted[0]['params'])->toBe(array('servcheck_key'))
 		->and($deleted[0]['db_conn'])->toBe('remote');
 });
+
+it('skips replication when the credential keys cannot be read', function () {
+	$data = array('remote_poller_id' => 2, 'rcnn_id' => 'remote', 'class' => 'all');
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = fn() => false;
+
+	try {
+		$result = servcheck_replicate_out($data);
+	} finally {
+		unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	}
+
+	$writes = array_filter($GLOBALS['__test_db_calls'], fn($call) => in_array($call['fn'], array('replicate_out_table', 'db_execute_prepared'), true));
+
+	expect($result)->toBe($data)
+		->and($writes)->toBe(array());
+});

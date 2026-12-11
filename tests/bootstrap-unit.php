@@ -114,8 +114,8 @@ if (!function_exists('db_execute')) {
 // succeeds, and an INSERT IGNORE into settings_user stores the setting unless
 // it already exists, as MySQL would.
 if (!function_exists('db_execute_prepared')) {
-	function db_execute_prepared($sql, $params = array()) {
-		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_execute_prepared', 'sql' => $sql, 'params' => $params);
+	function db_execute_prepared($sql, $params = array(), $log = true, $db_conn = false) {
+		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_execute_prepared', 'sql' => $sql, 'params' => $params, 'db_conn' => $db_conn);
 
 		if (isset($GLOBALS['__test_db_execute_prepared_handler'])) {
 			return ($GLOBALS['__test_db_execute_prepared_handler'])($sql, $params);
@@ -132,19 +132,19 @@ if (!function_exists('db_execute_prepared')) {
 // A test may set $GLOBALS['__test_db_fetch_assoc_handler'] to a callable taking
 // ($sql, $params) to hand rows to the code under test; otherwise no rows.
 if (!function_exists('db_fetch_assoc')) {
-	function db_fetch_assoc($sql) {
+	function db_fetch_assoc($sql, $log = true, $db_conn = false) {
 		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, array()) : array();
 	}
 }
 
 if (!function_exists('db_fetch_assoc_prepared')) {
-	function db_fetch_assoc_prepared($sql, $params = array()) {
+	function db_fetch_assoc_prepared($sql, $params = array(), $log = true, $db_conn = false) {
 		return isset($GLOBALS['__test_db_fetch_assoc_handler']) ? ($GLOBALS['__test_db_fetch_assoc_handler'])($sql, $params) : array();
 	}
 }
 
 if (!function_exists('db_fetch_row')) {
-	function db_fetch_row($sql) {
+	function db_fetch_row($sql, $log = true, $db_conn = false) {
 		return array();
 	}
 }
@@ -152,7 +152,7 @@ if (!function_exists('db_fetch_row')) {
 $GLOBALS['__test_db_fetch_row_prepared_return'] = array();
 
 if (!function_exists('db_fetch_row_prepared')) {
-	function db_fetch_row_prepared($sql, $params = array()) {
+	function db_fetch_row_prepared($sql, $params = array(), $log = true, $db_conn = false) {
 		return $GLOBALS['__test_db_fetch_row_prepared_return'];
 	}
 }
@@ -160,7 +160,7 @@ if (!function_exists('db_fetch_row_prepared')) {
 $GLOBALS['__test_db_fetch_cell_return'] = '';
 
 if (!function_exists('db_fetch_cell')) {
-	function db_fetch_cell($sql) {
+	function db_fetch_cell($sql, $col_name = '', $log = true, $db_conn = false) {
 		return $GLOBALS['__test_db_fetch_cell_return'];
 	}
 }
@@ -168,7 +168,9 @@ if (!function_exists('db_fetch_cell')) {
 $GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
 
 if (!function_exists('db_fetch_cell_prepared')) {
-	function db_fetch_cell_prepared($sql, $params = array()) {
+	function db_fetch_cell_prepared($sql, $params = array(), $col_name = '', $log = true, $db_conn = false) {
+		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_fetch_cell_prepared', 'sql' => $sql, 'params' => $params, 'db_conn' => $db_conn);
+
 		return $GLOBALS['__test_db_fetch_cell_prepared_return'];
 	}
 }

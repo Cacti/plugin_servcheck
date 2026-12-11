@@ -205,9 +205,12 @@ it('records the host key on first use and refuses a different one before login',
 		unset($GLOBALS['config']['poller_id'], $GLOBALS['remote_db_cnn_id']);
 	}
 
+	$central = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => in_array($call['fn'], ['db_execute_prepared', 'db_fetch_cell_prepared'], true)));
+
 	expect($offline)->toBeFalse()
 		->and($online)->toBeTrue()
-		->and(array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared')))->toHaveCount(1);
+		->and($central)->toHaveCount(2)
+		->and(array_column($central, 'db_conn'))->toBe(['main', 'main']);
 
 	$silent = new class () {
 		public function getServerPublicHostKey(): bool { return false; }

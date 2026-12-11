@@ -85,6 +85,14 @@ it('falls back to 90 days for an unset or unlisted retention', function (string 
 	expect(servcheck_log_retention())->toBe(90);
 })->with(['', '8', '30', 'abc']);
 
+it('applies Check Certificate only to test types that use TLS', function () {
+	expect(servcheck_uses_tls('web_https'))->toBeTrue()
+		->and(servcheck_uses_tls('smb_smbs'))->toBeTrue()
+		->and(servcheck_uses_tls('rest_apikey'))->toBeTrue()
+		->and(servcheck_uses_tls('web_http'))->toBeFalse()
+		->and(servcheck_uses_tls('ssh_command'))->toBeFalse();
+});
+
 it('accepts only a POST with a valid CSRF token without csrf_guard()', function () {
 	expect(function_exists('csrf_guard'))->toBeFalse();
 

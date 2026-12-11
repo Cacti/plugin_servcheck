@@ -79,6 +79,11 @@ switch (get_request_var('action')) {
 function form_actions(): void {
 	global $servcheck_actions_menu;
 
+	if (!servcheck_valid_post()) {
+		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
+		exit;
+	}
+
 	// ================= input validation =================
 	get_filter_request_var('drp_action', FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^([a-zA-Z0-9_]+)$/']]);
 	// ====================================================
@@ -167,6 +172,11 @@ function form_actions(): void {
  */
 function form_save(): void {
 	global $credential_types, $snmp_security_levels, $snmp_auth_protocols, $snmp_priv_protocols, $rest_api_apikey_option, $rest_api_cookie_option;
+
+	if (!servcheck_valid_post()) {
+		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
+		exit;
+	}
 
 	if (isset_request_var('save_component')) {
 		// ================= input validation =================
@@ -463,7 +473,7 @@ function servcheck_data_edit(): void {
 			$data = [];
 		}
 
-		$header_label = __('Credential [edit: %s]', $data['name'] ?? '', 'servcheck');
+		$header_label = __('Credential [edit: %s]', html_escape($data['name'] ?? ''), 'servcheck');
 
 		$decrypted = servcheck_decrypt_credential($data['id'] ?? 0);
 
@@ -817,7 +827,7 @@ function data_list(): void {
 
 			form_alternate_row('line' . $row['id'], false, $disabled);
 
-			form_selectable_cell("<a class='linkEditMain' href='" . html_escape(htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false&action=edit&id=' . $row['id']) . "'>" . $row['name'] . '</a>', $row['id']);
+			form_selectable_cell("<a class='linkEditMain' href='" . html_escape(htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false&action=edit&id=' . $row['id']) . "'>" . html_escape($row['name']) . '</a>', $row['id']);
 			form_selectable_cell($credential_types[$row['type']], $row['id']);
 			form_selectable_cell($row['used'], $row['id']);
 			form_checkbox_cell($row['name'], $row['id'], $disabled);

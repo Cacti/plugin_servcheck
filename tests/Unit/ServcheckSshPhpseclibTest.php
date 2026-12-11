@@ -119,6 +119,11 @@ it('runs commands and SFTP listings through the phpseclib version that Cacti doe
 		$test['path'] = '/missing';
 
 		expect(ssh_try($test + ['type' => 'ssh_sftp'], $version)['error'])->toBe('SSH operation failed');
+
+		$pinned = ssh_try($test + ['type' => 'ssh_command', 'ssh_hostkey' => 'SHA256:' . str_repeat('A', 43)], $version);
+
+		expect($pinned['result'])->toBe('error')
+			->and($pinned['error'])->toContain('SSH host key mismatch');
 	} finally {
 		[$GLOBALS['__test_user_settings'], $GLOBALS['__test_db_fetch_row_prepared_return'], $GLOBALS['__test_db_fetch_cell_prepared_return']] = $saved;
 	}
@@ -147,4 +152,33 @@ final class ServcheckFixtureSshClient {
 	public function login(string $user, $credential): bool { return $user === 'fixture'; }
 	public function exec(string $command): string { return 'READY'; }
 	public function nlist(string $path): array|false { return $path === '/fixture' ? ['READY'] : false; }
+	public function getServerPublicHostKey(): string { return 'ssh-ed25519 ' . base64_encode('fixture-host-key'); }
 }
+
+it('records the host key on first use and refuses a different one before login', function () {
+	$ssh         = new class () {
+		public function getServerPublicHostKey(): string { return 'ssh-ed25519 ' . base64_encode('fixture-host-key'); }
+	};
+	$fingerprint = 'SHA256:' . rtrim(base64_encode(hash('sha256', 'fixture-host-key', true)), '=');
+
+	$GLOBALS['__test_db_calls'] = [];
+	$results = ['error' => ''];
+
+	expect(servcheck_ssh_fingerprint('ssh-ed25519 ' . base64_encode('fixture-host-key')))->toBe($fingerprint)
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeTrue();
+
+	$recorded = array_values(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared'));
+
+	expect($recorded[0]['params'])->toBe([$fingerprint, 9])
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => $fingerprint], $results))->toBeTrue()
+		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => 'SHA256:' . str_repeat('A', 43)], $results))->toBeFalse()
+		->and($results['error'])->toContain('SSH host key mismatch');
+
+	$silent = new class () {
+		public function getServerPublicHostKey(): bool { return false; }
+	};
+
+	expect(servcheck_ssh_fingerprint('ssh-ed25519'))->toBe('')
+		->and(servcheck_ssh_verify_host_key($silent, ['id' => 9, 'ssh_hostkey' => $fingerprint], $results))->toBeFalse()
+		->and($results['error'])->toBe('Cannot read the SSH host key');
+});

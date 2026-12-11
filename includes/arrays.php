@@ -22,11 +22,6 @@
  +-------------------------------------------------------------------------+
 */
 
-// for encrypt credentials
-if (!defined('SERVCHECK_CIPHER')) {
-	define('SERVCHECK_CIPHER', 'aes-256-cbc');
-}
-
 // $user_agent can be of user's choice e.g. Linux or Windows based. The
 // value is configurable via the 'User Agent' plugin setting; fall back to a
 // sane default when it has not been set.
@@ -455,6 +450,14 @@ $servcheck_test_fields = [
 		'max_length'    => '255',
 		'size'          => '50'
 	],
+	'ssh_hostkey' => [
+		'friendly_name' => __('SSH Host Key Fingerprint', 'servcheck'),
+		'method'        => 'textbox',
+		'description'   => __('The SHA256 fingerprint of the server host key, as printed by ssh-keygen -lf (SHA256:...). Credentials are sent only to a server presenting this key. When empty, SSH and SFTP tests record the key the server presents on the next check. Clear it after a planned host key change.', 'servcheck'),
+		'value'         => '|arg1:ssh_hostkey|',
+		'max_length'    => '64',
+		'size'          => '50'
+	],
 	'ca_id' => [
 		'friendly_name' => __('CA Chain', 'servcheck'),
 		'method'        => 'drop_sql',
@@ -509,7 +512,7 @@ $servcheck_test_fields = [
 		'friendly_name' => __('Check Certificate', 'servcheck'),
 		'description'   => __('If using SSL, check this box if you want to validate the certificate. Default on, turn off if the site uses a self-signed certificate.', 'servcheck'),
 		'value'         => '|arg1:checkcert|',
-		'default'       => '',
+		'default'       => 'on',
 	],
 	'certexpirenotify' => [
 		'method'        => 'checkbox',

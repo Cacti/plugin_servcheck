@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Cacti \n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
-"POT-Creation-Date: 2026-11-02 13:51-0500\n"
+"POT-Creation-Date: 2026-12-10 19:02-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Cacti Developers <developers@cacti.net>>\n"
 "Language-Team: Cacti Developers <developers@cacti.net>\n"
@@ -679,6 +679,14 @@ msgid "Insert SSH command with full path, result of command will be returned"
 msgstr ""
 
 #: includes/arrays.php
+msgid "SSH Host Key Fingerprint"
+msgstr ""
+
+#: includes/arrays.php
+msgid "The SHA256 fingerprint of the server host key, as printed by ssh-keygen -lf (SHA256:...). Credentials are sent only to a server presenting this key. When empty, SSH and SFTP tests record the key the server presents on the next check. Clear it after a planned host key change."
+msgstr ""
+
+#: includes/arrays.php
 msgid "Your own CA and intermediate certs"
 msgstr ""
 
@@ -727,7 +735,7 @@ msgid "Check Certificate"
 msgstr ""
 
 #: includes/arrays.php
-msgid "If using SSL, check this box if you want to validate the certificate. Default on, turn off if you the site uses a self-signed certificate."
+msgid "If using SSL, check this box if you want to validate the certificate. Default on, turn off if the site uses a self-signed certificate."
 msgstr ""
 
 #: includes/arrays.php

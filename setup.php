@@ -152,6 +152,10 @@ function plugin_servcheck_upgrade(): bool {
 		return false;
 	}
 
+	if (cacti_version_compare((string) $old, '1.0', '<')) {
+		servcheck_reencrypt_credentials();
+	}
+
 	// Set the new version
 	db_execute_prepared("UPDATE plugin_config
 		SET version = ?, author = ?, webpage = ?

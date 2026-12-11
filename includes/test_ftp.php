@@ -139,6 +139,17 @@ function ftp_try(array $test): array {
 		$options[CURLOPT_CERTINFO] = true;
 	}
 
+	if ($service == 'scp' && ($test['ssh_hostkey'] ?? '') != '') {
+		if (!defined('CURLOPT_SSH_HOST_PUBLIC_KEY_SHA256')) {
+			$results['result'] = 'error';
+			$results['error']  = 'SSH host key pinning requires cURL 7.80 or later';
+
+			return $results;
+		}
+
+		$options[CURLOPT_SSH_HOST_PUBLIC_KEY_SHA256] = substr($test['ssh_hostkey'], 7);
+	}
+
 	servcheck_debug('cURL options: ' . clean_up_lines(var_export($options, true)));
 
 	curl_setopt_array($process,$options);

@@ -38,7 +38,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-	unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	unset($GLOBALS['__test_db_fetch_assoc_handler'], $GLOBALS['__test_db_execute_prepared_handler']);
 });
 
 function servcheck_test_legacy_encrypt(array $cred, string $key): string {
@@ -78,6 +78,9 @@ it('re-encrypts pre-1.0 credentials and drops the old key once none need it', fu
 	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode($legacy);
 
 	$current = servcheck_encrypt_credential(['password' => 'current']);
+
+	$GLOBALS['__test_db_calls']                       = [];
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '0';
 	$GLOBALS['__test_db_fetch_assoc_handler'] = fn() => [
 		['id' => 1, 'data' => servcheck_test_legacy_encrypt(['password' => 'old'], $legacy)],
 		['id' => 2, 'data' => $current],
@@ -100,4 +103,61 @@ it('keeps the old key while a credential cannot be re-encrypted', function () {
 
 	expect(servcheck_reencrypt_credentials())->toBe(1)
 		->and(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared'))->toBe([]);
+});
+
+it('uses the key another request stored first', function () {
+	$winner = random_bytes(32);
+
+	$GLOBALS['__test_db_execute_prepared_handler'] = function ($sql, $params) use ($winner) {
+		$GLOBALS['__test_user_settings']['servcheck_key_v2'] = base64_encode($winner);
+
+		return true;
+	};
+
+	$data = servcheck_encrypt_credential(['password' => 'p']);
+
+	expect(servcheck_credential_key(false))->toBe($winner)
+		->and(servcheck_decrypt_credential_data($data))->toBe(['password' => 'p']);
+});
+
+it('refuses to encrypt when the key cannot be stored', function () {
+	$GLOBALS['__test_db_execute_prepared_handler'] = fn() => false;
+
+	servcheck_encrypt_credential(['password' => 'p']);
+})->throws(RuntimeException::class);
+
+it('keeps the old key when a re-encrypted credential cannot be saved or rows remain', function (bool $update, string $remaining) {
+	$legacy = random_bytes(32);
+	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode($legacy);
+	$GLOBALS['__test_db_fetch_cell_prepared_return']  = $remaining;
+	$GLOBALS['__test_db_fetch_assoc_handler']         = fn() => [['id' => 4, 'data' => servcheck_test_legacy_encrypt(['password' => 'old'], $legacy)]];
+	$GLOBALS['__test_db_execute_prepared_handler']    = function ($sql, $params) use ($update) {
+		if (str_contains($sql, 'INSERT IGNORE')) {
+			$GLOBALS['__test_user_settings'][$params[0]] = $params[1];
+		}
+
+		return str_contains($sql, 'UPDATE') ? $update : true;
+	};
+
+	expect(servcheck_reencrypt_credentials())->toBe($update ? 0 : 1)
+		->and(array_filter($GLOBALS['__test_db_calls'], fn($call) => str_contains($call['sql'] ?? '', 'DELETE FROM settings_user')))->toBe([]);
+})->with([
+	'update failed'      => [false, '0'],
+	'rows still pending' => [true, '1'],
+]);
+
+it('stops when the credentials cannot be read', function () {
+	$GLOBALS['__test_db_fetch_assoc_handler'] = fn() => false;
+
+	expect(servcheck_reencrypt_credentials())->toBe(1)
+		->and(array_filter($GLOBALS['__test_db_calls'], fn($call) => $call['fn'] === 'db_execute_prepared'))->toBe([]);
+});
+
+it('counts a credential as failed when the new key cannot be stored', function () {
+	$legacy = random_bytes(32);
+	$GLOBALS['__test_user_settings']['servcheck_key'] = base64_encode($legacy);
+	$GLOBALS['__test_db_fetch_assoc_handler']         = fn() => [['id' => 5, 'data' => servcheck_test_legacy_encrypt(['password' => 'old'], $legacy)]];
+	$GLOBALS['__test_db_execute_prepared_handler']    = fn() => false;
+
+	expect(servcheck_reencrypt_credentials())->toBe(1);
 });

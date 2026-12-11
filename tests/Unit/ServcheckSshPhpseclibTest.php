@@ -162,6 +162,7 @@ it('records the host key on first use and refuses a different one before login',
 	$fingerprint = 'SHA256:' . rtrim(base64_encode(hash('sha256', 'fixture-host-key', true)), '=');
 
 	$GLOBALS['__test_db_calls'] = [];
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = $fingerprint;
 	$results = ['error' => ''];
 
 	expect(servcheck_ssh_fingerprint('ssh-ed25519 ' . base64_encode('fixture-host-key')))->toBe($fingerprint)
@@ -173,6 +174,21 @@ it('records the host key on first use and refuses a different one before login',
 		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => $fingerprint], $results))->toBeTrue()
 		->and(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => 'SHA256:' . str_repeat('A', 43)], $results))->toBeFalse()
 		->and($results['error'])->toContain('SSH host key mismatch');
+
+	// another worker recorded a different key first
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = 'SHA256:' . str_repeat('B', 43);
+
+	expect(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeFalse()
+		->and($results['error'])->toContain('SSH host key mismatch');
+
+	$GLOBALS['__test_db_execute_prepared_handler'] = fn() => false;
+
+	try {
+		expect(servcheck_ssh_verify_host_key($ssh, ['id' => 9, 'ssh_hostkey' => ''], $results))->toBeFalse()
+			->and($results['error'])->toBe('Cannot record the SSH host key');
+	} finally {
+		unset($GLOBALS['__test_db_execute_prepared_handler']);
+	}
 
 	$silent = new class () {
 		public function getServerPublicHostKey(): bool { return false; }

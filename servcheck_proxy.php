@@ -35,6 +35,7 @@ $servcheck_actions_menu = [
 ];
 
 set_default_action();
+servcheck_guard_post_actions();
 
 switch (get_request_var('action')) {
 	case 'save':
@@ -77,11 +78,6 @@ switch (get_request_var('action')) {
 function form_actions(): void {
 	global $servcheck_actions_menu;
 
-	if (!servcheck_valid_post()) {
-		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
-		exit;
-	}
-
 	// ================= input validation =================
 	get_filter_request_var('drp_action', FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^([a-zA-Z0-9_]+)$/']]);
 	// ====================================================
@@ -122,11 +118,6 @@ function form_actions(): void {
  *              normally.
  */
 function form_save(): void {
-	if (!servcheck_valid_post()) {
-		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
-		exit;
-	}
-
 	if (isset_request_var('save_component')) {
 		$save['id']         = get_filter_request_var('id');
 		$save['name']       = form_input_validate(get_nfilter_request_var('name'), 'name', '', false, 3);

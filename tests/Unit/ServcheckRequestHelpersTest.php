@@ -93,6 +93,29 @@ it('applies Check Certificate only to test types that use TLS', function () {
 		->and(servcheck_uses_tls('ssh_command'))->toBeFalse();
 });
 
+it('turns a state-changing action that is not a CSRF-checked POST into the list view', function () {
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_REQUEST['action']        = 'save';
+	servcheck_guard_post_actions();
+	$forged = $_REQUEST['action'];
+
+	$_REQUEST['action'] = 'edit';
+	servcheck_guard_post_actions();
+	$view = $_REQUEST['action'];
+
+	$_SERVER['REQUEST_METHOD']    = 'POST';
+	$GLOBALS['__test_csrf_valid'] = true;
+	$_REQUEST['action']           = 'actions';
+	servcheck_guard_post_actions();
+	$posted = $_REQUEST['action'];
+
+	unset($_REQUEST['action']);
+
+	expect($forged)->toBe('')
+		->and($view)->toBe('edit')
+		->and($posted)->toBe('actions');
+});
+
 it('accepts only a POST with a valid CSRF token without csrf_guard()', function () {
 	expect(function_exists('csrf_guard'))->toBeFalse();
 

@@ -451,12 +451,12 @@ $servcheck_test_fields = [
 		'size'          => '50'
 	],
 	'ssh_hostkey' => [
-		'friendly_name' => __('SSH Host Key Fingerprint', 'servcheck'),
 		'method'        => 'textbox',
-		'description'   => __('The SHA256 fingerprint of the server host key, as printed by ssh-keygen -lf (SHA256:...). Credentials are sent only to a server presenting this key. When empty, SSH and SFTP tests record the key the server presents on the next check. Clear it after a planned host key change.', 'servcheck'),
 		'value'         => '|arg1:ssh_hostkey|',
-		'max_length'    => '64',
-		'size'          => '50'
+		'friendly_name' => __('SSH Host Key Fingerprint', 'servcheck'),
+		'description'   => __('The SHA256 fingerprint of the server host key, as printed by ssh-keygen -lf (SHA256:...). Credentials are sent only to a server presenting this key. When empty, SSH and SFTP tests record the key the server presents on the next check. Clear it after a planned host key change.', 'servcheck'),
+		'size'          => '50',
+		'max_length'    => '64'
 	],
 	'ca_id' => [
 		'friendly_name' => __('CA Chain', 'servcheck'),

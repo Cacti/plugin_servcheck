@@ -109,9 +109,22 @@ if (!function_exists('db_execute')) {
 	}
 }
 
+// A test may set $GLOBALS['__test_db_execute_prepared_handler'] to a callable
+// taking ($sql, $params) that returns the result; otherwise the statement
+// succeeds, and an INSERT IGNORE into settings_user stores the setting unless
+// it already exists, as MySQL would.
 if (!function_exists('db_execute_prepared')) {
 	function db_execute_prepared($sql, $params = array()) {
 		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_execute_prepared', 'sql' => $sql, 'params' => $params);
+
+		if (isset($GLOBALS['__test_db_execute_prepared_handler'])) {
+			return ($GLOBALS['__test_db_execute_prepared_handler'])($sql, $params);
+		}
+
+		if (str_contains($sql, 'INSERT IGNORE INTO settings_user')) {
+			$GLOBALS['__test_user_settings'][$params[0]] ??= $params[1];
+		}
+
 		return true;
 	}
 }
@@ -337,6 +350,13 @@ if (!function_exists('get_md5_include_css')) {
 
 if (!function_exists('set_config_option')) {
 	function set_config_option($name, $value) {
+		$GLOBALS['__test_config_options'][$name] = $value;
+	}
+}
+
+if (!function_exists('set_request_var')) {
+	function set_request_var($name, $value) {
+		$_REQUEST[$name] = $value;
 	}
 }
 

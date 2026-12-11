@@ -42,6 +42,7 @@ $servcheck_actions_menu = [
 ];
 
 set_default_action();
+servcheck_guard_post_actions();
 
 $servcheck_dashboard_ajax = [
 	'dashboard_card'    => 'servcheck_fleet_card_ajax',
@@ -158,11 +159,6 @@ switch (get_request_var('action')) {
 function form_actions(): void {
 	global $servcheck_actions_menu;
 
-	if (!servcheck_valid_post()) {
-		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
-		exit;
-	}
-
 	// ================= input validation =================
 	get_filter_request_var('drp_action', FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^([a-zA-Z0-9_]+)$/']]);
 	// ====================================================
@@ -248,11 +244,6 @@ function form_actions(): void {
  */
 function form_save(): void {
 	global $service_types;
-
-	if (!servcheck_valid_post()) {
-		header('Location: ' . htmlspecialchars(basename($_SERVER['PHP_SELF'])) . '?header=false');
-		exit;
-	}
 
 	if (isset_request_var('save_component')) {
 		$save['id']             = get_filter_request_var('id');

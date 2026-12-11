@@ -31,6 +31,9 @@ if (!defined('SERVCHECK_CIPHER_GCM')) {
 	define('SERVCHECK_CIPHER_GCM', 'aes-256-gcm');
 	define('SERVCHECK_CIPHER_PREFIX', 'v2:');
 	define('SERVCHECK_CIPHER_AAD', 'servcheck-credential');
+
+	// raise when an upgrade step must also run on installs already at the INFO version
+	define('SERVCHECK_UPGRADE_LEVEL', '1');
 }
 
 /**
@@ -241,24 +244,38 @@ function servcheck_graph(int $id, int $interval): void {
  * @return string|null The raw key, or null when it is missing and not created.
  */
 function servcheck_credential_key(bool $create): ?string {
-	$stored = read_user_setting('servcheck_key_v2', null, true, 1);
-	$key    = is_string($stored) ? base64_decode($stored, true) : false;
+	$key = servcheck_stored_credential_key();
 
-	if (is_string($key) && strlen($key) === 32) {
+	if ($key !== null || !$create) {
 		return $key;
-	}
-
-	if (!$create) {
-		return null;
 	}
 
 	cacti_log('Creating new credential encryption key', false, 'SERVCHECK');
 
-	$key = random_bytes(32);
+	// INSERT IGNORE keeps whichever key was stored first when two requests race; both then use it
+	db_execute_prepared('INSERT IGNORE INTO settings_user (user_id, name, value)
+		VALUES (1, ?, ?)',
+		['servcheck_key_v2', base64_encode(random_bytes(32))]);
 
-	set_user_setting('servcheck_key_v2', base64_encode($key), 1);
+	$key = servcheck_stored_credential_key();
+
+	if ($key === null) {
+		throw new RuntimeException('Cannot store the servcheck credential encryption key');
+	}
 
 	return $key;
+}
+
+/**
+ * The stored 32-byte credential encryption key, read from the database.
+ *
+ * @return string|null The raw key, or null when none is stored or it is invalid.
+ */
+function servcheck_stored_credential_key(): ?string {
+	$stored = read_user_setting('servcheck_key_v2', null, true, 1);
+	$key    = is_string($stored) ? base64_decode($stored, true) : false;
+
+	return is_string($key) && strlen($key) === 32 ? $key : null;
 }
 
 /**
@@ -361,36 +378,51 @@ function servcheck_decrypt_credential_data(string $data) {
 
 /**
  * Re-encrypts every credential still stored in the pre-1.0 AES-256-CBC
- * format with the current format, and removes the old low-entropy key once
- * no credential needs it. Called from plugin_servcheck_upgrade().
+ * format with the current format, and removes the old low-entropy key only
+ * once the database confirms no credential still needs it. Called from
+ * plugin_servcheck_upgrade().
  *
  * @return int The number of credentials that could not be re-encrypted.
  */
 function servcheck_reencrypt_credentials(): int {
-	$rows   = db_fetch_assoc('SELECT id, data FROM plugin_servcheck_credential');
+	$rows = db_fetch_assoc('SELECT id, data FROM plugin_servcheck_credential');
+
+	if (!is_array($rows)) {
+		cacti_log('WARNING: Cannot read the credentials to re-encrypt them', false, 'SERVCHECK');
+
+		return 1;
+	}
+
 	$failed = 0;
 
-	foreach ((is_array($rows) ? $rows : []) as $row) {
+	foreach ($rows as $row) {
 		if (str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX)) {
 			continue;
 		}
 
 		$cred = servcheck_decrypt_credential_data((string) $row['data']);
 
-		if (!is_array($cred)) {
-			cacti_log('WARNING: Cannot re-encrypt credential ' . $row['id'] . ', re-enter it on the Credentials page', false, 'SERVCHECK');
-			$failed++;
-
-			continue;
+		try {
+			$saved = is_array($cred) && db_execute_prepared('UPDATE plugin_servcheck_credential
+				SET data = ?
+				WHERE id = ?',
+				[servcheck_encrypt_credential($cred), $row['id']]);
+		} catch (RuntimeException $e) {
+			$saved = false;
 		}
 
-		db_execute_prepared('UPDATE plugin_servcheck_credential
-			SET data = ?
-			WHERE id = ?',
-			[servcheck_encrypt_credential($cred), $row['id']]);
+		if (!$saved) {
+			cacti_log('WARNING: Cannot re-encrypt credential ' . $row['id'] . ', re-enter it on the Credentials page', false, 'SERVCHECK');
+			$failed++;
+		}
 	}
 
-	if ($failed === 0) {
+	$remaining = db_fetch_cell_prepared('SELECT COUNT(*)
+		FROM plugin_servcheck_credential
+		WHERE data NOT LIKE ?',
+		[SERVCHECK_CIPHER_PREFIX . '%']);
+
+	if ($failed === 0 && (string) $remaining === '0') {
 		db_execute_prepared('DELETE FROM settings_user
 			WHERE user_id = 1
 			AND name = ?',
@@ -509,6 +541,20 @@ function servcheck_uses_tls(string $type): bool {
  */
 function servcheck_valid_post(): bool {
 	return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && function_exists('csrf_check') && csrf_check(false);
+}
+
+/**
+ * Turns a state-changing action (save, bulk actions, enable, disable,
+ * purge) that did not arrive as a CSRF-checked POST into the default list
+ * view, so a forged GET changes nothing. Called by each page before it
+ * dispatches on 'action'.
+ *
+ * @return void
+ */
+function servcheck_guard_post_actions(): void {
+	if (in_array(get_request_var('action'), ['save', 'actions', 'enable', 'disable', 'purge'], true) && !servcheck_valid_post()) {
+		set_request_var('action', '');
+	}
 }
 
 /**

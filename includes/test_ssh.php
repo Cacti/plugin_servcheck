@@ -342,16 +342,30 @@ function servcheck_ssh_verify_host_key(object $ssh, array $test, array &$results
 
 	if ($pinned === '') {
 		if (!empty($test['id'])) {
-			db_execute_prepared('UPDATE plugin_servcheck_test
+			$saved = db_execute_prepared('UPDATE plugin_servcheck_test
 				SET ssh_hostkey = ?
 				WHERE id = ?
 				AND ssh_hostkey = ""',
 				[$fingerprint, $test['id']]);
 
-			cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test['id'], false, 'SERVCHECK');
-		}
+			// another worker may have recorded a different key first, so trust only what is stored
+			$pinned = $saved ? (string) db_fetch_cell_prepared('SELECT ssh_hostkey
+				FROM plugin_servcheck_test
+				WHERE id = ?',
+				[$test['id']]) : '';
 
-		return true;
+			if ($pinned === '') {
+				$results['error'] = 'Cannot record the SSH host key';
+
+				return false;
+			}
+
+			if ($pinned === $fingerprint) {
+				cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test['id'], false, 'SERVCHECK');
+			}
+		} else {
+			return true;
+		}
 	}
 
 	if (!hash_equals($pinned, $fingerprint)) {

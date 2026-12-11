@@ -121,7 +121,9 @@ function plugin_servcheck_upgrade(): bool {
 	// on every index.php/plugins.php/servcheck_test.php load, and the hook
 	// re-registration below calls api_plugin_replicate_config() -> replicate_out(),
 	// which fatals when core lib/poller.php is not loaded on that request.
-	if ($old == $new) {
+	// Builds of 1.0 made before the credential and host key changes report the
+	// same version, so the upgrade level must match as well.
+	if ($old == $new && read_config_option('servcheck_upgrade_level') == SERVCHECK_UPGRADE_LEVEL) {
 		return true;
 	}
 
@@ -152,9 +154,12 @@ function plugin_servcheck_upgrade(): bool {
 		return false;
 	}
 
-	if (cacti_version_compare((string) $old, '1.0', '<')) {
+	// Re-encrypt while the pre-1.0 key remains; it is removed once nothing needs it
+	if (read_user_setting('servcheck_key', null, true, 1) !== null) {
 		servcheck_reencrypt_credentials();
 	}
+
+	set_config_option('servcheck_upgrade_level', SERVCHECK_UPGRADE_LEVEL);
 
 	// Set the new version
 	db_execute_prepared("UPDATE plugin_config

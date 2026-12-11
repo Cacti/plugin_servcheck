@@ -25,16 +25,10 @@
 /*
  * servcheck_log_retention() and servcheck_valid_post().
  *
- * csrf_check() is stubbed the way Cacti 1.2.x provides it (csrf-magic, with
- * no csrf_guard()), so the enable, disable and purge gate is exercised on the
- * oldest supported core.
+ * The bootstrap stubs csrf_check() the way Cacti 1.2.x provides it
+ * (csrf-magic, with no csrf_guard()), so the enable, disable and purge gate
+ * is exercised on the oldest supported core.
  */
-
-if (!function_exists('csrf_check')) {
-	function csrf_check($fatal = true) {
-		return $GLOBALS['__test_csrf_valid'] ?? false;
-	}
-}
 
 beforeAll(function () {
 	servcheck_test_load(__DIR__ . '/../../includes/arrays.php');

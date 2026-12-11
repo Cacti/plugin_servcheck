@@ -299,6 +299,14 @@ if (!function_exists('read_config_option')) {
 	}
 }
 
+// Cacti 1.2.x (csrf-magic) and later both provide csrf_check(); a test sets
+// $GLOBALS['__test_csrf_valid'] to make a POST pass validation.
+if (!function_exists('csrf_check')) {
+	function csrf_check($fatal = true) {
+		return $GLOBALS['__test_csrf_valid'] ?? false;
+	}
+}
+
 $GLOBALS['__test_user_settings'] = array();
 
 if (!function_exists('read_user_setting')) {

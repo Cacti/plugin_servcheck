@@ -247,7 +247,8 @@ describe('Intropage sync', function () {
 
 		servcheck_intropage_sync(true);
 
-		expect($GLOBALS['__test_intropage']['registered'])->toBe(array_column($panels, 'panel_id'));
+		expect($GLOBALS['__test_intropage']['registered'])->toBe(array_column($panels, 'panel_id'))
+			->and(servcheck_intropage_hash($panels))->toBe(hash('sha256', json_encode($panels) . '|' . servcheck_intropage_version()));
 	});
 
 	it('re-registers when a registration is missing and withdraws panels no longer defined', function () {

@@ -138,7 +138,7 @@ function servcheck_intropage_version(): string {
 function servcheck_intropage_hash(array $panels): string {
 	$version = servcheck_intropage_version();
 
-	return sha1((string) json_encode($panels) . '|' . $version);
+	return hash('sha256', (string) json_encode($panels) . '|' . $version);
 }
 
 /**

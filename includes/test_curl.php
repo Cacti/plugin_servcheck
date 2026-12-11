@@ -171,8 +171,7 @@ function curl_try(array $test): array {
 				[$test['proxy_id']]);
 
 			if (is_array($proxy) && cacti_sizeof($proxy)) {
-				$options[CURLOPT_PROXY]             = $proxy['hostname'];
-				$options[CURLOPT_UNRESTRICTED_AUTH] = true;
+				$options[CURLOPT_PROXY] = $proxy['hostname'];
 
 				if ($test['type'] == 'web_https') {
 					$options[CURLOPT_PROXYPORT] = $proxy['https_port'];
@@ -222,8 +221,8 @@ function curl_try(array $test): array {
 		}
 	}
 
-	// Disable Cert checking
-	if ($test['checkcert'] == '') {
+	// Disable Cert checking only where the option applies; a plain HTTP test still verifies an HTTPS redirect target
+	if ($test['checkcert'] == '' && servcheck_uses_tls($test['type'])) {
 		$options[CURLOPT_SSL_VERIFYPEER] = false;
 		$options[CURLOPT_SSL_VERIFYHOST] = 0;
 	} else { // for sure, it seems that it isn't enabled by default now

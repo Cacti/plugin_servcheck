@@ -97,6 +97,12 @@ function ssh_try(array $test, ?int $phpseclib = null): array {
 		$ssh->enableQuietMode();
 		$ssh->setTimeout($timeout);
 
+		if (!servcheck_ssh_verify_host_key($ssh, $test, $results)) {
+			servcheck_debug('Error: ' . $results['error']);
+
+			return $results;
+		}
+
 		if (!servcheck_load_credential($test, $cred, $credential, $cred_error)) {
 			$results['result'] = 'error';
 			$results['error']  = $cred_error;
@@ -291,4 +297,68 @@ function servcheck_ssh_error(object $ssh, int $phpseclib, string $fallback): str
 	$message = $phpseclib === 3 ? $ssh->getLastError() : '';
 
 	return $message ?: $fallback;
+}
+
+/**
+ * The OpenSSH-style SHA256 fingerprint of a host key in 'type base64' form.
+ *
+ * @param string $hostkey The host key as returned by getServerPublicHostKey().
+ *
+ * @return string The fingerprint, e.g. 'SHA256:...', or '' when malformed.
+ */
+function servcheck_ssh_fingerprint(string $hostkey): string {
+	$parts = explode(' ', trim($hostkey));
+	$blob  = base64_decode($parts[1] ?? '', true);
+
+	if (!is_string($blob) || $blob === '') {
+		return '';
+	}
+
+	return 'SHA256:' . rtrim(base64_encode(hash('sha256', $blob, true)), '=');
+}
+
+/**
+ * Checks the server host key against the test's pinned fingerprint before
+ * any credential is sent. With no fingerprint pinned, the presented key is
+ * recorded for the test (trust on first use).
+ *
+ * @param object $ssh     The phpseclib SSH2 or SFTP client.
+ * @param array  $test    The plugin_servcheck_test row.
+ * @param array  $results The check result; 'error' is set on failure.
+ *
+ * @return bool True when the host key is trusted.
+ */
+function servcheck_ssh_verify_host_key(object $ssh, array $test, array &$results): bool {
+	$hostkey = servcheck_network_call(static fn() => $ssh->getServerPublicHostKey(), ['fsockopen', 'stream_socket_client', 'fread', 'fwrite'], $network_warning);
+	$fingerprint = is_string($hostkey) ? servcheck_ssh_fingerprint($hostkey) : '';
+
+	if ($fingerprint === '') {
+		$results['error'] = $network_warning ?: 'Cannot read the SSH host key';
+
+		return false;
+	}
+
+	$pinned = (string) ($test['ssh_hostkey'] ?? '');
+
+	if ($pinned === '') {
+		if (!empty($test['id'])) {
+			db_execute_prepared('UPDATE plugin_servcheck_test
+				SET ssh_hostkey = ?
+				WHERE id = ?
+				AND ssh_hostkey = ""',
+				[$fingerprint, $test['id']]);
+
+			cacti_log('Recorded SSH host key ' . $fingerprint . ' for service check ' . $test['id'], false, 'SERVCHECK');
+		}
+
+		return true;
+	}
+
+	if (!hash_equals($pinned, $fingerprint)) {
+		$results['error'] = 'SSH host key mismatch, expected ' . $pinned . ' but the server presented ' . $fingerprint;
+
+		return false;
+	}
+
+	return true;
 }

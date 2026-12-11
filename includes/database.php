@@ -44,6 +44,7 @@ function servcheck_test_table_data(): array {
 	$data['columns'][] = ['name' => 'ldapsearch', 'type' => 'varchar(200)', 'NULL' => false, 'default' => ''];
 	$data['columns'][] = ['name' => 'snmp_oid', 'type' => 'varchar(255)', 'NULL' => false, 'default' => ''];
 	$data['columns'][] = ['name' => 'ssh_command', 'type' => 'varchar(255)', 'NULL' => false, 'default' => ''];
+	$data['columns'][] = ['name' => 'ssh_hostkey', 'type' => 'varchar(64)', 'NULL' => false, 'default' => ''];
 	$data['columns'][] = ['name' => 'search', 'type' => 'varchar(1024)', 'NULL' => false];
 	$data['columns'][] = ['name' => 'search_maint', 'type' => 'varchar(1024)', 'NULL' => false];
 	$data['columns'][] = ['name' => 'search_failed', 'type' => 'varchar(1024)', 'NULL' => false];

@@ -22,6 +22,17 @@
  +-------------------------------------------------------------------------+
 */
 
+// credential encryption: GCM for current data, CBC to read pre-1.0 data
+if (!defined('SERVCHECK_CIPHER')) {
+	define('SERVCHECK_CIPHER', 'aes-256-cbc');
+}
+
+if (!defined('SERVCHECK_CIPHER_GCM')) {
+	define('SERVCHECK_CIPHER_GCM', 'aes-256-gcm');
+	define('SERVCHECK_CIPHER_PREFIX', 'v2:');
+	define('SERVCHECK_CIPHER_AAD', 'servcheck-credential');
+}
+
 /**
  * Renders this plugin's shared tab bar (service checks, REST API,
  * credentials, proxies, CAs, etc.), adding a 'Log History' or 'Graphs'
@@ -221,33 +232,54 @@ function servcheck_graph(int $id, int $interval): void {
 }
 
 /**
+ * Returns the 32-byte credential encryption key, creating and persisting a
+ * random one when none exists and $create is true. The key is held in user
+ * 1's settings, as the original key was.
+ *
+ * @param bool $create Whether to create the key when it is missing.
+ *
+ * @return string|null The raw key, or null when it is missing and not created.
+ */
+function servcheck_credential_key(bool $create): ?string {
+	$stored = read_user_setting('servcheck_key_v2', null, true, 1);
+	$key    = is_string($stored) ? base64_decode($stored, true) : false;
+
+	if (is_string($key) && strlen($key) === 32) {
+		return $key;
+	}
+
+	if (!$create) {
+		return null;
+	}
+
+	cacti_log('Creating new credential encryption key', false, 'SERVCHECK');
+
+	$key = random_bytes(32);
+
+	set_user_setting('servcheck_key_v2', base64_encode($key), 1);
+
+	return $key;
+}
+
+/**
  * Encrypts a credential's fields for storage: JSON-encodes them and
- * encrypts with a per-installation symmetric key (generating and
- * persisting a new key on first use), prefixing the result with a fresh
- * random IV. Called from servcheck_credential.php's form_save() when
- * saving a credential.
+ * encrypts them with AES-256-GCM under the per-installation key from
+ * servcheck_credential_key(). The result is 'v2:' followed by the base64 of
+ * the IV, the authentication tag and the ciphertext. Called from
+ * servcheck_credential.php's form_save() when saving a credential.
  *
  * @param array $cred The credential fields to encrypt.
  *
- * @return string The base64-encoded IV + ciphertext.
+ * @return string The encoded credential.
  */
 function servcheck_encrypt_credential(array $cred): string {
-	$servcheck_key = read_user_setting('servcheck_key', null, true, 1);
-	$iv_length     = intval(openssl_cipher_iv_length(SERVCHECK_CIPHER));
-	$servcheck_iv  = openssl_random_pseudo_bytes($iv_length);
+	$key = (string) servcheck_credential_key(true);
+	$iv  = random_bytes(12);
+	$tag = '';
 
-	if (is_null($servcheck_key)) {
-		cacti_log('Creating new cipher key', false, 'SERVCHECK');
-		$servcheck_key = hash('sha256', 'ksIBWE' . date('hisv'));
+	$encrypted = openssl_encrypt((string) json_encode($cred), SERVCHECK_CIPHER_GCM, $key, OPENSSL_RAW_DATA, $iv, $tag, SERVCHECK_CIPHER_AAD, 16);
 
-		set_user_setting('servcheck_key', base64_encode($servcheck_key));
-	} else {
-		$servcheck_key = (string) base64_decode($servcheck_key, true);
-	}
-
-	$encrypted = openssl_encrypt((string) json_encode($cred), SERVCHECK_CIPHER, $servcheck_key, OPENSSL_RAW_DATA, $servcheck_iv);
-
-	return base64_encode($servcheck_iv . $encrypted);
+	return SERVCHECK_CIPHER_PREFIX . base64_encode($iv . $tag . $encrypted);
 }
 
 /**
@@ -260,33 +292,112 @@ function servcheck_encrypt_credential(array $cred): string {
  *
  * @return array|false|null The decrypted credential fields, false if
  *                          the encryption key is missing, or null if
- *                          the stored data is missing/malformed and
- *                          cannot be json_decode()'d.
+ *                          the stored data is missing, malformed or fails
+ *                          authentication.
  */
 function servcheck_decrypt_credential(int $cred_id) {
+	$encrypted = db_fetch_cell_prepared('SELECT data FROM plugin_servcheck_credential
+		WHERE id = ?',
+		[$cred_id]);
+
+	return servcheck_decrypt_credential_data((string) $encrypted);
+}
+
+/**
+ * Decrypts stored credential data in either the current AES-256-GCM format
+ * or the AES-256-CBC format releases before 1.0 wrote.
+ *
+ * @param string $data The stored credential data.
+ *
+ * @return array|false|null The decrypted credential fields, false if the
+ *                          matching key is missing, or null if the data is
+ *                          malformed or fails authentication.
+ */
+function servcheck_decrypt_credential_data(string $data) {
+	if (str_starts_with($data, SERVCHECK_CIPHER_PREFIX)) {
+		$key = servcheck_credential_key(false);
+
+		if ($key === null) {
+			cacti_log('Cannot decrypt credential, key is missing', false, 'SERVCHECK');
+
+			return false;
+		}
+
+		$raw = base64_decode(substr($data, strlen(SERVCHECK_CIPHER_PREFIX)), true);
+
+		if (!is_string($raw) || strlen($raw) <= 28) {
+			return null;
+		}
+
+		$decrypted = openssl_decrypt(substr($raw, 28), SERVCHECK_CIPHER_GCM, $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16), SERVCHECK_CIPHER_AAD);
+
+		return $decrypted === false ? null : json_decode($decrypted, true);
+	}
+
 	$servcheck_key = read_user_setting('servcheck_key', null, true, 1);
 
 	if (is_null($servcheck_key)) {
 		cacti_log('Cannot decrypt credential, key is missing', false, 'SERVCHECK');
 
 		return false;
-	} else {
-		$servcheck_key = (string) base64_decode($servcheck_key, true);
 	}
 
-	$encrypted = db_fetch_cell_prepared('SELECT data FROM plugin_servcheck_credential
-		WHERE id = ?',
-		[$cred_id]);
-
-	$encrypted = (string) base64_decode($encrypted, true);
+	$servcheck_key = (string) base64_decode($servcheck_key, true);
+	$encrypted     = (string) base64_decode($data, true);
 
 	$iv_length     = intval(openssl_cipher_iv_length(SERVCHECK_CIPHER));
+
+	if (strlen($encrypted) <= $iv_length) {
+		return null;
+	}
+
 	$servcheck_iv  = substr($encrypted, 0, $iv_length);
 	$encrypted     = substr($encrypted, $iv_length);
 
 	$decrypted = openssl_decrypt($encrypted, SERVCHECK_CIPHER, $servcheck_key, OPENSSL_RAW_DATA, $servcheck_iv);
 
 	return json_decode((string) $decrypted, true);
+}
+
+/**
+ * Re-encrypts every credential still stored in the pre-1.0 AES-256-CBC
+ * format with the current format, and removes the old low-entropy key once
+ * no credential needs it. Called from plugin_servcheck_upgrade().
+ *
+ * @return int The number of credentials that could not be re-encrypted.
+ */
+function servcheck_reencrypt_credentials(): int {
+	$rows   = db_fetch_assoc('SELECT id, data FROM plugin_servcheck_credential');
+	$failed = 0;
+
+	foreach ((is_array($rows) ? $rows : []) as $row) {
+		if (str_starts_with((string) $row['data'], SERVCHECK_CIPHER_PREFIX)) {
+			continue;
+		}
+
+		$cred = servcheck_decrypt_credential_data((string) $row['data']);
+
+		if (!is_array($cred)) {
+			cacti_log('WARNING: Cannot re-encrypt credential ' . $row['id'] . ', re-enter it on the Credentials page', false, 'SERVCHECK');
+			$failed++;
+
+			continue;
+		}
+
+		db_execute_prepared('UPDATE plugin_servcheck_credential
+			SET data = ?
+			WHERE id = ?',
+			[servcheck_encrypt_credential($cred), $row['id']]);
+	}
+
+	if ($failed === 0) {
+		db_execute_prepared('DELETE FROM settings_user
+			WHERE user_id = 1
+			AND name = ?',
+			['servcheck_key']);
+	}
+
+	return $failed;
 }
 
 /**
@@ -374,6 +485,19 @@ function servcheck_log_retention(): int {
 	}
 
 	return (int) $retention;
+}
+
+/**
+ * Whether a test type runs over TLS, so its Check Certificate setting
+ * applies.
+ *
+ * @param string $type The test type, e.g. 'web_https'.
+ *
+ * @return bool
+ */
+function servcheck_uses_tls(string $type): bool {
+	return in_array($type, ['web_https', 'mail_smtptls', 'mail_smtps', 'mail_imaptls', 'mail_imaps', 'mail_pop3tls', 'mail_pop3s', 'dns_doh', 'ldap_ldaps', 'smb_smbs'], true)
+		|| str_starts_with($type, 'rest_');
 }
 
 /**
@@ -745,25 +869,20 @@ function servcheck_render_action_form(array $actions_menu, $action, array $items
  */
 function servcheck_collect_selected_items(string $entity, array $post): array {
 	$queries = [
-		'ca'         => ['SELECT name FROM plugin_servcheck_ca WHERE id = ?', false],
-		'proxy'      => ['SELECT name FROM plugin_servcheck_proxy WHERE id = ?', true],
-		'credential' => ['SELECT name FROM plugin_servcheck_credential WHERE id = ?', false],
-		'test'       => ['SELECT name FROM plugin_servcheck_test WHERE id = ?', false],
+		'ca'         => 'SELECT name FROM plugin_servcheck_ca WHERE id = ?',
+		'proxy'      => 'SELECT name FROM plugin_servcheck_proxy WHERE id = ?',
+		'credential' => 'SELECT name FROM plugin_servcheck_credential WHERE id = ?',
+		'test'       => 'SELECT name FROM plugin_servcheck_test WHERE id = ?',
 	];
 
-	$query       = $queries[$entity][0];
-	$escape_name = $queries[$entity][1];
+	$query       = $queries[$entity];
 	$item_list   = '';
 	$items_array = [];
 
 	foreach ($post as $var => $val) {
 		if (preg_match('/^chk_([0-9]+)$/', (string) $var, $matches)) {
 			input_validate_input_number($matches[1]);
-			$name = (string) db_fetch_cell_prepared($query, [$matches[1]]);
-
-			if ($escape_name) {
-				$name = html_escape($name);
-			}
+			$name = html_escape((string) db_fetch_cell_prepared($query, [$matches[1]]));
 
 			$item_list    .= '<li>' . $name . '</li>';
 			$items_array[] = $matches[1];

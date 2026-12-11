@@ -86,7 +86,7 @@ it('collects selected items and builds per-entity confirmation definitions', fun
 
 	[$caList, $caIds] = servcheck_collect_selected_items('ca', ['chk_3' => 'on']);
 	expect($caIds)->toBe(['3']);
-	expect($caList)->toBe('<li>Proxy <A></li>');
+	expect($caList)->toBe('<li>Proxy &lt;A&gt;</li>');
 
 	$caDefs   = servcheck_action_confirm_defs('ca', 1);
 	$credDefs = servcheck_action_confirm_defs('credential', 2);

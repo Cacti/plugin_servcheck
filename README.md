@@ -142,6 +142,17 @@ or for any message if the topic has not been specified.
 
 For SFTP, SCP or remote command you can use SSH key.
 
+SSH and SFTP tests check the server host key before sending a credential. The
+first check records the key's SHA256 fingerprint in the test's **SSH Host Key
+Fingerprint** field, and later checks fail without logging in if the server
+presents a different key. After a planned host key change, clear the field or
+enter the new fingerprint (`ssh-keygen -lf` prints it). SCP tests enforce a
+fingerprint entered in that field; they need cURL 7.80 or later to do so.
+
+Credentials are encrypted in the database with AES-256-GCM under a random key.
+Upgrading to 1.0 re-encrypts credentials saved by earlier releases; any it cannot
+read are logged and must be entered again on the Credentials page.
+
 Do not test other servers without permission!
 
 Servcheck uses a file of certificates from common root CAs to check certificates. This will work
@@ -149,7 +160,9 @@ for certificates issued by common CAs. If you are using a custom CA
 (for example, in a Microsoft AD environment), the test for that certificate will fail
 because servcheck does not know your CA. You must upload the entire chain
 (CA certificate and intermediate certificates). You then associate these with the test
-where the certificate issued by your CA
+where the certificate issued by your CA. **Check Certificate** is on by default for new
+TLS tests; turn it off only for servers with self-signed certificates. A plain HTTP test
+that is redirected to HTTPS always validates the HTTPS server's certificate.
 
 
 ## Installation

@@ -71,6 +71,18 @@ it('reports success, updates the realm file list, re-registers hooks, and update
 	expect($finalUpdate[0]['params'])->toBe(array($info['version'], $info['author'], $info['homepage']));
 });
 
+it('re-encrypts stored credentials when upgrading from a release before 1.0', function () {
+	$GLOBALS['__test_db_fetch_cell_return'] = '0.4';
+
+	expect(plugin_servcheck_upgrade())->toBeTrue();
+
+	$keyCleanup = array_filter($GLOBALS['__test_db_calls'], function ($call) {
+		return $call['fn'] === 'db_execute_prepared' && stripos($call['sql'], 'DELETE FROM settings_user') !== false;
+	});
+
+	expect($keyCleanup)->toHaveCount(1);
+});
+
 it('does not run either version-gated migration cascade once already past both checkpoints', function () {
 	plugin_servcheck_upgrade();
 

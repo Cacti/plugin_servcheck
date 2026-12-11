@@ -2,7 +2,7 @@
 
 --- develop ---
 
-* feature: Register every Service Check Dashboard card as an Intropage panel (`servcheck_fleet_<card>`) on install, re-sync the registrations on each poller run and withdraw them on uninstall; panels show the card body with an alarm from the card state, fall back to a summary when too large, and accept a `site` variable (`-1` all, `0` No Site, comma separated site ids). Make the Dashboard Site filter a multi-select that takes several Sites and No Site at once
+* feature#171: Register every Service Check Dashboard card as an Intropage panel (`servcheck_fleet_<card>`) on install, re-sync the registrations on each poller run and withdraw them on uninstall; panels show the card body with an alarm from the card state, fall back to a summary when too large, and accept a `site` variable (`-1` all, `0` No Site, comma separated site ids). Make the Dashboard Site filter a multi-select that takes several Sites and No Site at once
 
 --- 1.0 ---
 

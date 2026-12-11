@@ -360,7 +360,7 @@ it('keeps only existing Sites and No Site, remembering the page selection', func
 
 	expect(servcheck_fleet_resolve_site())->toBe([0, 10])
 		->and($GLOBALS['__test_user_settings']['servcheck_dash_site'])->toBe('0,10')
-		->and(servcheck_fleet_site_options([10, 99]))->toBe([0 => 'No Site', 10 => 'Site 10']);
+		->and(servcheck_fleet_site_options([10, 99]))->toBe([-1 => 'All Sites', 0 => 'No Site', 10 => 'Site 10']);
 
 	$_REQUEST['site'] = '-1';
 
@@ -378,16 +378,29 @@ it('keeps only existing Sites and No Site, remembering the page selection', func
 	expect(servcheck_fleet_resolve_site())->toBe([]);
 });
 
-it('renders the Site filter as a multiple select with the selection kept', function () {
-	ob_start();
-	servcheck_dash_toolbar(['options' => [0 => 'No Site', 2 => 'Branch', 9 => 'Lab'], 'selected' => [0, 9]], ['begin' => 0, 'end' => 3600, 'custom' => false, 'preset' => 7], [], [], 0);
-	$html = (string) ob_get_clean();
+it('renders the Site filter as a multiple select led by All Sites, with the selection kept', function () {
+	$options = [-1 => 'All Sites', 0 => 'No Site', 2 => 'Branch', 9 => 'Lab'];
+	$window  = ['begin' => 0, 'end' => 3600, 'custom' => false, 'preset' => 7];
 
-	expect($html)->toContain('<select id="site" class="servcheckSiteFilter" multiple')
-		->and($html)->toContain('data-none-text="All Sites"')
-		->and($html)->toContain('<option value="0" selected>No Site</option>')
-		->and($html)->toContain('<option value="2">Branch</option>')
-		->and($html)->toContain('<option value="9" selected>Lab</option>');
+	ob_start();
+	servcheck_dash_toolbar(['options' => $options, 'selected' => [0, 9]], $window, [], [], 0);
+	$some = (string) ob_get_clean();
+
+	ob_start();
+	servcheck_dash_toolbar(['options' => $options, 'selected' => []], $window, [], [], 0);
+	$all = (string) ob_get_clean();
+
+	$select2 = file_exists($GLOBALS['config']['base_path'] . '/include/js/select2.js');
+
+	expect($some)->toContain('<select id="site" class="' . servcheck_dash_site_filter_class($select2) . '" multiple')
+		->and($some)->toContain('data-select-all-value="-1" data-select-all-text="All Sites"')
+		->and($some)->toMatch('~<option value="-1">All Sites</option><option value="0" selected>No Site</option><option value="2">Branch</option><option value="9" selected>Lab</option>~')
+		->and($all)->toContain('<option value="-1" selected>All Sites</option><option value="0">No Site</option>');
+});
+
+it('uses core select2 where Cacti ships it and jquery.multiselect elsewhere', function () {
+	expect(servcheck_dash_site_filter_class(true))->toBe('select2-multi-count servcheckSiteFilter')
+		->and(servcheck_dash_site_filter_class(false))->toBe('multiselect servcheckSiteFilter');
 });
 
 it('lists every card in the catalogue and drops the optional ones that do not apply', function () {

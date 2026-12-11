@@ -272,9 +272,9 @@ function servcheck_fleet_scope(array $sites): array {
 }
 
 /**
- * The Site filter options: "No Site", each Site holding a device that a
- * service check matches, and any selected Site that still exists, so a
- * selection can always be cleared. Selecting none means all Sites.
+ * The Site filter options: "All Sites" (-1) first, "No Site", each Site
+ * holding a device that a service check matches, and any selected Site that
+ * still exists, so a selection can always be cleared.
  *
  * @param int[] $selected The selected site ids.
  *
@@ -303,7 +303,7 @@ function servcheck_fleet_site_options(array $selected = []): array {
 		}
 	}
 
-	$options = [0 => __('No Site', 'servcheck')];
+	$options = [-1 => __('All Sites', 'servcheck'), 0 => __('No Site', 'servcheck')];
 
 	if ($present !== []) {
 		$ids  = array_values($present);

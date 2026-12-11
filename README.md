@@ -96,8 +96,9 @@ The **Dashboard** tab under **Management > Service Checker** shows every service
 selected Cacti Sites, as cards built on the shared Cacti Card API. A check belongs to a Site through the Cacti device
 whose hostname matches the check's hostname (ignoring a port or IPv6 brackets) or IP address; checks that match no
 device with an existing Site are listed under **No Site** (a device without a Site, or whose Site was deleted, counts
-as No Site). The **Site** filter takes several Sites (and **No Site**) at once;
-selecting none shows all Sites.
+as No Site). The **Site** filter takes several Sites (and **No Site**) at once. Its first option, **All Sites**, is
+exclusive: picking it clears the Sites, picking a Site clears it, and an empty selection falls back to it. Where Cacti
+ships select2 the filter is Cacti's own "N Selected" multi-select; older Cacti releases get jquery.multiselect.
 
 - Cards marked **now** show the current state: Service Health, the Status Grid (one tile per check, linked to its
   log history), Results by Protocol, Protocol Mix, Alert Coverage (enabled checks that would notify someone),

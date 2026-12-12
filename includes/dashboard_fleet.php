@@ -564,6 +564,117 @@ function servcheck_fleet_cert_bucket(int $expires, int $now): string {
 }
 
 /**
+ * The certificate expiry buckets: label and severity, most urgent first.
+ *
+ * @return array<string, array{0: string, 1: string}> Keyed like servcheck_fleet_cert_bucket().
+ */
+function servcheck_fleet_cert_labels(): array {
+	return [
+		'expired' => [__('Expired', 'servcheck'), 'down'],
+		'd7'      => [__('Under 7 days', 'servcheck'), 'down'],
+		'd30'     => [__('Under 30 days', 'servcheck'), 'warn'],
+		'd90'     => [__('Under 90 days', 'servcheck'), 'up'],
+		'later'   => [__('90 days or more', 'servcheck'), 'up'],
+	];
+}
+
+/**
+ * The Tests list State filter value of each dashboard state. Disabled is the
+ * list's own Disabled state; the others are values only the dashboard uses.
+ *
+ * @return array<int, string> servcheck_fleet_state() values keyed by filter value.
+ */
+function servcheck_fleet_list_states(): array {
+	return [
+		2 => 'disabled',
+		4 => 'error',
+		5 => 'failing',
+		6 => 'warning',
+		7 => 'duration',
+		8 => 'ok',
+		9 => 'pending',
+	];
+}
+
+/**
+ * The Tests list Certificate filter value of each certificate expiry bucket.
+ *
+ * @return array<int, string> servcheck_fleet_cert_bucket() values keyed by filter value.
+ */
+function servcheck_fleet_list_certs(): array {
+	return [1 => 'expired', 2 => 'd7', 3 => 'd30', 4 => 'd90', 5 => 'later'];
+}
+
+/**
+ * The Tests list URL showing exactly the checks behind a dashboard tile. Every
+ * filter is set, so a remembered search or page cannot hide any of them.
+ *
+ * @param int[]       $sites  The Site scope.
+ * @param string|null $state  A servcheck_fleet_state() value, or null for any.
+ * @param string|null $bucket A servcheck_fleet_cert_bucket() value, or null for any.
+ *
+ * @return string
+ */
+function servcheck_fleet_list_url(array $sites, ?string $state = null, ?string $bucket = null): string {
+	global $config;
+
+	$state_value = $state === null ? false : array_search($state, servcheck_fleet_list_states(), true);
+	$cert_value  = $bucket === null ? false : array_search($bucket, servcheck_fleet_list_certs(), true);
+
+	return $config['url_path'] . 'plugins/servcheck/servcheck_test.php?state=' . ($state_value === false ? -1 : $state_value)
+		. '&cert=' . ($cert_value === false ? -1 : $cert_value)
+		. '&site=' . servcheck_fleet_site_value($sites)
+		. '&rfilter=&page=1';
+}
+
+/**
+ * The checks the Tests list shows for its dashboard filters: the Site scope,
+ * a dashboard State and a Certificate expiry bucket, classified exactly as the
+ * dashboard tiles count them.
+ *
+ * @param int[] $sites The Site scope.
+ * @param int   $state The State filter value.
+ * @param int   $cert  The Certificate filter value.
+ *
+ * @return int[]|null The service check ids, or null when no filter applies.
+ */
+function servcheck_fleet_list_ids(array $sites, int $state, int $cert): ?array {
+	$states  = servcheck_fleet_list_states();
+	$buckets = servcheck_fleet_list_certs();
+
+	// the list filters Disabled itself, so only a Site scope needs the ids then
+	$by_state = $state !== 2 && isset($states[$state]);
+	$by_cert  = isset($buckets[$cert]);
+
+	if ($sites === [] && !$by_state && !$by_cert) {
+		return null;
+	}
+
+	$ids = [];
+
+	foreach (servcheck_fleet_tests($sites) as $id => $test) {
+		if (!$by_state || $test['state'] === $states[$state]) {
+			$ids[(int) $id] = (int) $id;
+		}
+	}
+
+	if ($by_cert) {
+		$now     = time();
+		$matches = [];
+
+		foreach (servcheck_fleet_cert_expiry($sites) as $id => $expires) {
+			if (isset($ids[$id]) && servcheck_fleet_cert_bucket($expires, $now) === $buckets[$cert]) {
+				$matches[$id] = $id;
+			}
+		}
+
+		$ids = $matches;
+	}
+
+	return array_values($ids);
+}
+
+/**
  * The severity of an availability percentage against the 99% and 99.9% marks.
  *
  * @param float|null $pct The availability.
@@ -1102,6 +1213,8 @@ function servcheck_fleet_body_health(array $sites, ?int $limit = null): string {
 			'value'    => number_format_i18n($counts[$state], 0),
 			'label'    => $label,
 			'severity' => $counts[$state] > 0 ? servcheck_fleet_state_severity($state) : 'none',
+			'title'    => __('List these service checks', 'servcheck'),
+			'href'     => servcheck_fleet_list_url($sites, $state),
 		];
 	}
 
@@ -1167,13 +1280,7 @@ function servcheck_fleet_body_certs(array $sites, ?int $limit = null): string {
 	}
 
 	$now     = time();
-	$labels  = [
-		'expired' => [__('Expired', 'servcheck'), 'down'],
-		'd7'      => [__('Under 7 days', 'servcheck'), 'down'],
-		'd30'     => [__('Under 30 days', 'servcheck'), 'warn'],
-		'd90'     => [__('Under 90 days', 'servcheck'), 'up'],
-		'later'   => [__('90 days or more', 'servcheck'), 'up'],
-	];
+	$labels  = servcheck_fleet_cert_labels();
 	$counts  = array_fill_keys(array_keys($labels), 0);
 	$tests   = servcheck_fleet_tests($sites);
 	$soonest = [];
@@ -1195,7 +1302,13 @@ function servcheck_fleet_body_certs(array $sites, ?int $limit = null): string {
 			continue;
 		}
 
-		$tiles[] = ['value' => number_format_i18n($counts[$bucket], 0), 'label' => $label[0], 'severity' => $counts[$bucket] > 0 ? $label[1] : 'none'];
+		$tiles[] = [
+			'value'    => number_format_i18n($counts[$bucket], 0),
+			'label'    => $label[0],
+			'severity' => $counts[$bucket] > 0 ? $label[1] : 'none',
+			'title'    => __('List these service checks', 'servcheck'),
+			'href'     => servcheck_fleet_list_url($sites, null, $bucket),
+		];
 	}
 
 	if ($limit !== null && $soonest !== []) {

@@ -177,6 +177,56 @@ it('buckets certificates by days to expiry', function () {
 		->and(servcheck_fleet_cert_bucket($now + 90 * 86400, $now))->toBe('later');
 });
 
+it('links each status tile to the Tests list with every filter set', function () {
+	expect(servcheck_fleet_list_url([10, 11], 'ok'))->toBe('/cacti/plugins/servcheck/servcheck_test.php?state=8&cert=-1&site=10,11&rfilter=&page=1')
+		->and(servcheck_fleet_list_url([], 'disabled'))->toBe('/cacti/plugins/servcheck/servcheck_test.php?state=2&cert=-1&site=-1&rfilter=&page=1')
+		->and(servcheck_fleet_list_url([0], null, 'd30'))->toBe('/cacti/plugins/servcheck/servcheck_test.php?state=-1&cert=3&site=0&rfilter=&page=1')
+		->and(servcheck_fleet_list_ids([], -1, -1))->toBeNull()
+		->and(servcheck_fleet_list_ids([], 1, -1))->toBeNull();
+});
+
+it('lists exactly the checks each Service Health and Certificate Expiry tile counts', function () {
+	$row = [
+		'type' => 'web_https', 'notify' => '', 'notify_list' => 0, 'notify_accounts' => '', 'notify_extra' => '',
+		'poller_id' => 1, 'hostname' => 'h', 'checkcert' => 'on', 'last_check' => '2026-12-05 10:00:00',
+		'last_result' => 'ok', 'last_result_search' => 'ok', 'last_error' => '', 'last_duration' => 0.1,
+		'duration_trigger' => 0, 'duration_count' => 3, 'triggered_duration' => 0, 'failures' => 0, 'downtrigger' => 3,
+	];
+	$tests = [
+		['id' => 1, 'name' => 'a', 'enabled' => 'on'] + $row,
+		['id' => 2, 'name' => 'b', 'enabled' => 'on', 'last_result' => 'error', 'failures' => 3] + $row,
+		['id' => 3, 'name' => 'c', 'enabled' => ''] + $row,
+		['id' => 4, 'name' => 'd', 'enabled' => 'on', 'last_result' => 'not yet'] + $row,
+	];
+
+	$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql) use ($tests): array {
+		if (str_contains($sql, 'FROM plugin_servcheck_test AS t')) {
+			return $tests;
+		}
+
+		return str_contains($sql, 'cert_expire') ? [['test_id' => 1, 'expires' => time() + 10 * 86400], ['test_id' => 2, 'expires' => time() - 60]] : [];
+	};
+
+	$counts = servcheck_fleet_state_counts([]);
+
+	foreach (servcheck_fleet_list_states() as $value => $state) {
+		$ids = servcheck_fleet_list_ids([], $value, -1);
+
+		// the list applies its own Disabled filter, so the ids are only the scope
+		expect($state === 'disabled' ? $ids : cacti_sizeof($ids))->toBe($state === 'disabled' ? null : $counts[$state]);
+	}
+
+	$buckets = array_count_values(array_map(function (int $expires): string {
+		return servcheck_fleet_cert_bucket($expires, time());
+	}, servcheck_fleet_cert_expiry([])));
+
+	foreach (servcheck_fleet_list_certs() as $value => $bucket) {
+		expect(cacti_sizeof(servcheck_fleet_list_ids([], -1, $value)))->toBe($buckets[$bucket] ?? 0);
+	}
+
+	expect(servcheck_fleet_render_card('health', []))->toContain('servcheckDashTileLink" href="/cacti/plugins/servcheck/servcheck_test.php?state=4&amp;cert=-1&amp;site=-1&amp;rfilter=&amp;page=1"');
+});
+
 it('scores availability against the 99% and 99.9% marks on a 90-100% gauge', function () {
 	expect(servcheck_fleet_availability(0, 0))->toBeNull()
 		->and(servcheck_fleet_availability(999, 1))->toEqualWithDelta(99.9, 1e-9)

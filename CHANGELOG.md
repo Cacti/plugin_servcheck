@@ -2,6 +2,8 @@
 
 --- develop ---
 
+* feature: Open the Tests list from each Service Health and Certificate Expiry dashboard tile, filtered to exactly the checks the tile counts in the dashboard's Site scope; the Tests list gains the dashboard states in its State filter and new Certificate and Site filters
+
 --- 1.0.1 ---
 
 * security#173: Show the Intropage panels only to users who hold the Service Check Admin realm: register them as user panels, render a short notice for anyone else granted the panel, remove the shared result left by the earlier system panels, and keep a panel disabled in Intropage disabled on re-registration

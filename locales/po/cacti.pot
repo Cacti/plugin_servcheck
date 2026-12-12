@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Cacti \n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
-"POT-Creation-Date: 2026-12-11 16:56-0500\n"
+"POT-Creation-Date: 2026-12-12 17:47-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Cacti Developers <developers@cacti.net>>\n"
 "Language-Team: Cacti Developers <developers@cacti.net>\n"
@@ -1621,7 +1621,7 @@ msgstr ""
 msgid "%d Minutes"
 msgstr ""
 
-#: includes/dashboard_common.php
+#: includes/dashboard_common.php servcheck_test.php
 msgid "Site"
 msgstr ""
 
@@ -1718,6 +1718,26 @@ msgid "Other"
 msgstr ""
 
 #: includes/dashboard_fleet.php
+msgid "Expired"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 7 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 30 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "Under 90 days"
+msgstr ""
+
+#: includes/dashboard_fleet.php
+msgid "90 days or more"
+msgstr ""
+
+#: includes/dashboard_fleet.php
 #, php-format
 msgid "%s to %s"
 msgstr ""
@@ -1793,6 +1813,10 @@ msgid "No service checks in this scope."
 msgstr ""
 
 #: includes/dashboard_fleet.php
+msgid "List these service checks"
+msgstr ""
+
+#: includes/dashboard_fleet.php
 #, php-format
 msgid "%s of %s OK"
 msgstr ""
@@ -1815,31 +1839,11 @@ msgid "No enabled check has recorded a certificate."
 msgstr ""
 
 #: includes/dashboard_fleet.php
-msgid "Expired"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "Under 7 days"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "Under 30 days"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "Under 90 days"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "90 days or more"
+msgid "Service Check"
 msgstr ""
 
 #: includes/dashboard_fleet.php
 msgid "Days Left"
-msgstr ""
-
-#: includes/dashboard_fleet.php
-msgid "Service Check"
 msgstr ""
 
 #: includes/dashboard_fleet.php
@@ -2095,10 +2099,6 @@ msgid_plural "Duplicate items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/functions.php servcheck_test.php
-msgid "Clear statistics"
-msgstr ""
-
 #: includes/functions.php
 msgid "Click 'Continue' to clear statistics of the following item."
 msgid_plural "Click 'Continue' to clear statistics of the following items."
@@ -2106,7 +2106,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: includes/functions.php servcheck_test.php
-msgid "Clear log"
+msgid "Clear statistics"
 msgstr ""
 
 #: includes/functions.php
@@ -2114,6 +2114,10 @@ msgid "Click 'Continue' to clear log of the following item."
 msgid_plural "Click 'Continue' to clear log of the following items."
 msgstr[0] ""
 msgstr[1] ""
+
+#: includes/functions.php servcheck_test.php
+msgid "Clear log"
+msgstr ""
 
 #: includes/intropage.php
 #, php-format
@@ -2415,6 +2419,11 @@ msgstr ""
 
 #: servcheck_test.php
 msgid "Any"
+msgstr ""
+
+#: servcheck_test.php
+#, php-format
+msgid "%d Sites"
 msgstr ""
 
 #: servcheck_test.php

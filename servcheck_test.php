@@ -50,9 +50,7 @@ $servcheck_dashboard_ajax = [
 	'dashboard_refresh' => 'servcheck_fleet_refresh_save',
 ];
 
-if (get_request_var('action') == 'dashboard' || isset($servcheck_dashboard_ajax[get_request_var('action')])) {
-	include_once($config['base_path'] . '/plugins/servcheck/includes/dashboard_fleet.php');
-}
+include_once($config['base_path'] . '/plugins/servcheck/includes/dashboard_fleet.php');
 
 if (isset($servcheck_dashboard_ajax[get_request_var('action')])) {
 	header('Content-Type: application/json');
@@ -753,9 +751,9 @@ function servcheck_data_edit(): void {
 
 /**
  * Validates and stores the Tests list's filter/sort/pagination variables
- * (state, refresh interval, regex free-text search, sort column/
- * direction) in the session. Called from data_list() before rendering
- * the list.
+ * (state, certificate expiry, Site, refresh interval, regex free-text search,
+ * sort column/direction) in the session. Called from data_list() before
+ * rendering the list.
  *
  * @return void
  */
@@ -793,6 +791,16 @@ function request_validation(): void {
 			],
 		'state' => [
 			'filter'  => FILTER_VALIDATE_INT,
+			'pageset' => true,
+			'default' => '-1'
+		],
+		'cert' => [
+			'filter'  => FILTER_VALIDATE_INT,
+			'pageset' => true,
+			'default' => '-1'
+		],
+		'site' => [
+			'filter'  => FILTER_VALIDATE_IS_NUMERIC_LIST,
 			'pageset' => true,
 			'default' => '-1'
 		]
@@ -1126,6 +1134,13 @@ function data_list(): void {
 		$sql_where .= ($sql_where == '' ? 'WHERE ' : ' AND ') . $statefilter;
 	}
 
+	// the dashboard's Site scope, states and certificate expiry buckets
+	$ids = servcheck_fleet_list_ids(servcheck_fleet_site_list(get_request_var('site')), (int) get_request_var('state'), (int) get_request_var('cert'));
+
+	if ($ids !== null) {
+		$sql_where .= ($sql_where == '' ? 'WHERE ' : ' AND ') . ($ids === [] ? '1=0' : 'plugin_servcheck_test.id IN (' . implode(',', $ids) . ')');
+	}
+
 	$sql_order = get_order_string();
 
 	// `statistics` and `resources` are not a table column, the columns are:
@@ -1361,8 +1376,8 @@ function servcheck_show_last_data(): void {
 }
 
 /**
- * Renders the Tests list's filter toolbar (state, refresh interval,
- * regex free-text search, rows-per-page) and its client-side
+ * Renders the Tests list's filter toolbar (state, certificate expiry, Site,
+ * refresh interval, regex free-text search, rows-per-page) and its client-side
  * JavaScript, and configures the page's auto-refresh. Called from
  * data_list() before the tests table itself is rendered.
  *
@@ -1408,8 +1423,51 @@ function servcheck_filter(): void {
 						<select id='state'>
 							<option value='-1'><?php print __('Any', 'servcheck'); ?></option>
 							<?php
-							foreach (['2' => 'Disabled', '1' => 'Enabled', '3' => 'Triggered'] as $key => $row) {
-								print "<option value='" . $key . "'" . (isset_request_var('state') && $key == get_request_var('state') ? ' selected' : '') . '>' . $row . '</option>';
+							$states = ['2' => 'Disabled', '1' => 'Enabled', '3' => 'Triggered'];
+							$labels = servcheck_fleet_state_labels();
+
+							foreach (servcheck_fleet_list_states() as $key => $state) {
+								$states[$key] ??= $labels[$state];
+							}
+
+							foreach ($states as $key => $row) {
+								print "<option value='" . $key . "'" . (isset_request_var('state') && $key == get_request_var('state') ? ' selected' : '') . '>' . html_escape($row) . '</option>';
+							}
+	?>
+						</select>
+					</td>
+					<td>
+						<?php print __('Certificate', 'servcheck'); ?>
+					</td>
+					<td>
+						<select id='cert'>
+							<option value='-1'><?php print __('Any', 'servcheck'); ?></option>
+							<?php
+							$labels = servcheck_fleet_cert_labels();
+
+							foreach (servcheck_fleet_list_certs() as $key => $bucket) {
+								print "<option value='" . $key . "'" . ($key == get_request_var('cert') ? ' selected' : '') . '>' . html_escape($labels[$bucket][0]) . '</option>';
+							}
+	?>
+						</select>
+					</td>
+					<td>
+						<?php print __('Site', 'servcheck'); ?>
+					</td>
+					<td>
+						<select id='site'>
+							<?php
+							$sites   = servcheck_fleet_site_list(get_request_var('site'));
+							$options = servcheck_fleet_site_options($sites);
+							$current = servcheck_fleet_site_value($sites);
+
+							// several Sites come only from a dashboard tile
+							if (cacti_sizeof($sites) > 1) {
+								$options = [$current => __('%d Sites', cacti_sizeof($sites), 'servcheck')] + $options;
+							}
+
+							foreach ($options as $key => $name) {
+								print "<option value='" . html_escape((string) $key) . "'" . ((string) $key === $current ? ' selected' : '') . '>' . html_escape($name) . '</option>';
 							}
 	?>
 						</select>
@@ -1464,6 +1522,8 @@ function servcheck_filter(): void {
 		<script type='text/javascript' <?php print plugin_servcheck_csp_nonce(); ?>>
 		function applyFilter() {
 			strURL  = '<?php print htmlspecialchars(basename($_SERVER['PHP_SELF'])); ?>?header=false&state=' + $('#state').val();
+			strURL += '&cert=' + $('#cert').val();
+			strURL += '&site=' + $('#site').val();
 			strURL += '&refresh=' + $('#refresh').val();
 			strURL += '&rfilter=' + base64_encode($('#rfilter').val());
 			strURL += '&rows=' + $('#rows').val();
@@ -1475,7 +1535,7 @@ function servcheck_filter(): void {
 			loadPageNoHeader(strURL);
 		}
 		$(function() {
-			$('#refresh, #state, #rows, #rfilter').change(function() {
+			$('#refresh, #state, #cert, #site, #rows, #rfilter').change(function() {
 				applyFilter();
 			});
 

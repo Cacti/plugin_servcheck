@@ -425,7 +425,7 @@ function servcheck_intropage_fit(string $html, string $fallback, int $limit = SE
  * triple height panel; 5 when Intropage does not provide the count.
  *
  * @param array $panel   The Intropage panel (height, ...).
- * @param int   $user_id The Intropage user (0 for the poller).
+ * @param int   $user_id The Intropage user.
  *
  * @return int
  */
@@ -488,9 +488,9 @@ function servcheck_intropage_realm_allowed(int $user_id): bool {
 /**
  * Intropage update function for every Service Check panel. The Site scope
  * comes from the panel's 'site' variable (all Sites when absent). A user
- * without the Service Check Admin realm gets a short notice instead. The
- * result is always handed to save_panel_result(); Intropage decides whether
- * to persist it.
+ * without the Service Check Admin realm, user 0 included, gets a short notice
+ * instead. The result is always handed to save_panel_result(); Intropage
+ * decides whether to persist it.
  *
  * @param array $panel   The Intropage panel (panel_id, id, vars, ...).
  * @param int   $user_id The Intropage user.
@@ -498,7 +498,7 @@ function servcheck_intropage_realm_allowed(int $user_id): bool {
  * @return void
  */
 function servcheck_intropage_update(array $panel, int $user_id): void {
-	if ($user_id > 0 && !servcheck_intropage_realm_allowed($user_id)) {
+	if (!servcheck_intropage_realm_allowed($user_id)) {
 		$panel['data']  = servcheck_intropage_notice(__('You do not have permission to view the Service Checks.', 'servcheck'));
 		$panel['alarm'] = 'grey';
 

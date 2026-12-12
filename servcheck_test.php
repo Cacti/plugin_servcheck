@@ -1437,7 +1437,7 @@ function servcheck_filter(): void {
 						</select>
 					</td>
 					<td>
-						<?php print __('Certificate', 'servcheck'); ?>
+						<label for='cert'><?php print __('Certificate', 'servcheck'); ?></label>
 					</td>
 					<td>
 						<select id='cert'>
@@ -1452,7 +1452,7 @@ function servcheck_filter(): void {
 						</select>
 					</td>
 					<td>
-						<?php print __('Site', 'servcheck'); ?>
+						<label for='site'><?php print __('Site', 'servcheck'); ?></label>
 					</td>
 					<td>
 						<select id='site'>

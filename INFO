@@ -21,7 +21,7 @@
 
 [info]
 name = servcheck
-version = 1.0
+version = 1.0.1
 longname = Service Monitor
 author = The Cacti Group, Petr Macek
 email = developers@cacti.net, petr.macek@kostax.cz

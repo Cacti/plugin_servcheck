@@ -44,6 +44,7 @@ function servcheck_intropage_test_stub_api(): void {
 	if (!function_exists('intropage_register_panel')) {
 		function intropage_register_panel(array $panel) {
 			$GLOBALS['__test_intropage']['registered'][] = $panel['panel_id'];
+			$GLOBALS['__test_intropage']['enabled'][$panel['panel_id']] = $panel['enabled'];
 
 			return in_array($panel['panel_id'], $GLOBALS['__test_intropage']['reject'] ?? [], true) ? ['rejected'] : true;
 		}
@@ -86,6 +87,18 @@ function servcheck_intropage_test_check(int $id, string $name, string $result = 
 }
 
 /**
+ * Make a user hold the Service Check Admin realm for the next update.
+ *
+ * @param int $user_id The user id.
+ *
+ * @return void
+ */
+function servcheck_intropage_test_grant_realm(int $user_id): void {
+	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+	$GLOBALS['__test_user_realms']                   = [$user_id => [107]];
+}
+
+/**
  * Hand these checks to every query of the scoped service checks.
  *
  * @param array $checks plugin_servcheck_test rows.
@@ -115,7 +128,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-	unset($GLOBALS['__test_db_fetch_assoc_handler']);
+	unset($GLOBALS['__test_db_fetch_assoc_handler'], $GLOBALS['__test_user_realms']);
 });
 
 describe('Intropage absent', function () {
@@ -174,7 +187,7 @@ describe('Intropage panel definitions', function () {
 				->and(strlen($panel['update_func']))->toBeLessThanOrEqual(30)
 				->and(function_exists($panel['update_func']))->toBeTrue()
 				->and(strlen($panel['width']))->toBeLessThanOrEqual(20)
-				->and($panel['level'])->toBe(0)
+				->and($panel['level'])->toBe(1)
 				->and($panel['request_vars'])->toBe([['name' => 'site', 'type' => servcheck_intropage_site_var_type(), 'required' => false, 'default' => '-1']]);
 		}
 
@@ -328,6 +341,192 @@ describe('Intropage sync', function () {
 	});
 });
 
+describe('Intropage panel realm', function () {
+	afterEach(function () {
+		unset($GLOBALS['__test_user_realms']);
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+	});
+
+	it('looks the realm up by its file and checks it for the panel user', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [5 => [], 6 => [107]];
+
+		expect(servcheck_intropage_realm_allowed(6))->toBeTrue()
+			->and(servcheck_intropage_realm_allowed(5))->toBeFalse()
+			->and(servcheck_intropage_realm_allowed(0))->toBeFalse();
+
+		$lookup = end($GLOBALS['__test_db_calls']);
+
+		expect($lookup['sql'])->toContain('FIND_IN_SET(?, file) > 0')
+			->and($lookup['params'])->toBe(['servcheck', 'servcheck_test.php']);
+
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
+
+		expect(servcheck_intropage_realm_allowed(6))->toBeFalse();
+	});
+
+	it('gives a user without the Service Check Admin realm a grey notice', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [5 => []];
+
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'secret-check', 'error')]);
+
+		servcheck_intropage_update(['id' => 9, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '641']], 5);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(5)
+			->and($saved['panel']['alarm'])->toBe('grey')
+			->and($saved['panel']['data'])->toContain('You do not have permission to view the Service Checks.')
+			->and($saved['panel']['data'])->not->toContain('secret-check');
+	});
+
+	it('refuses user 0 with the notice and reads no checks, even when a realm row maps to it', function () {
+		servcheck_intropage_test_grant_realm(0);
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'secret-check', 'error')]);
+
+		servcheck_intropage_update(['id' => 11, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '643']], 0);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(0)
+			->and($saved['panel']['alarm'])->toBe('grey')
+			->and($saved['panel']['data'])->toContain('You do not have permission to view the Service Checks.')
+			->and($saved['panel']['data'])->not->toContain('secret-check')
+			->and(implode(' ', array_column($GLOBALS['__test_db_calls'], 'sql')))->not->toContain('plugin_servcheck_test');
+	});
+
+	it('renders the card for a user with the realm', function () {
+		$GLOBALS['__test_db_fetch_cell_prepared_return'] = '7';
+		$GLOBALS['__test_user_realms'] = [6 => [107]];
+
+		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'allowed-check', 'error')]);
+
+		servcheck_intropage_update(['id' => 10, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '642']], 6);
+
+		$saved = $GLOBALS['__test_panel_results'][0];
+
+		expect($saved['user_id'])->toBe(6)
+			->and($saved['panel']['alarm'])->toBe('red')
+			->and($saved['panel']['data'])->toContain('allowed-check');
+	});
+
+	it('leaves the sync hash unsaved when moving a shared result fails, and finishes the move on the next sync', function (string $failing, int $insert_id) {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+		$hash   = servcheck_intropage_hash($panels);
+
+		// the registrations are already user panels: an earlier move stopped partway
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => 1, 'enabled' => 1];
+		}, $panels);
+
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+			if (str_contains($sql, 'AND user_id = 0') && $params === ['servcheck_fleet_grid']) {
+				return [['id' => 40, 'priority' => 30, 'refresh_interval' => 300, 'trend_interval' => 0, 'height' => 'normal']];
+			}
+
+			return str_contains($sql, 'FROM plugin_intropage_panel_dashboard') && $params === [40] ? [['user_id' => 5]] : [];
+		};
+		$GLOBALS['__test_db_execute_prepared_handler'] = function (string $sql) use ($failing): bool {
+			return $failing === '' || !str_contains($sql, $failing);
+		};
+		$GLOBALS['__test_insert_ids'] = [$insert_id];
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_config_options'])->not->toHaveKey('servcheck_intropage_sync')
+			->and(implode("\n", $GLOBALS['__test_cacti_log']))->toContain('Intropage panel servcheck_fleet_grid to per-user results, retrying on the next poll');
+
+		unset($GLOBALS['__test_db_execute_prepared_handler']);
+		$GLOBALS['__test_insert_ids'] = [53];
+		$GLOBALS['__test_db_calls']   = [];
+
+		servcheck_intropage_sync();
+
+		unset($GLOBALS['__test_insert_ids']);
+
+		$last = end($GLOBALS['__test_db_calls']);
+
+		expect($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe($hash)
+			->and($last['sql'])->toContain('DELETE FROM plugin_intropage_panel_data')
+			->and($last['params'])->toBe([40]);
+	})->with([
+		'the insert fails'             => ['INSERT INTO plugin_intropage_panel_data', 52],
+		'the insert has no id'         => ['', 0],
+		'moving the placements fails'  => ['UPDATE IGNORE plugin_intropage_panel_dashboard', 52],
+		'clearing the placements fails' => ['DELETE FROM plugin_intropage_panel_dashboard', 52],
+		'removing the shared row fails' => ['DELETE FROM plugin_intropage_panel_data', 52],
+	]);
+
+	it('saves the sync hash once a former system panel has moved', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => 0, 'enabled' => 1];
+		}, $panels);
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe(servcheck_intropage_hash($panels));
+	});
+
+	it('moves a former system panel to per-user results without losing dashboard placements, and keeps a disabled panel disabled', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => $panel['panel_id'] === 'servcheck_fleet_health' ? 0 : 1, 'enabled' => $panel['panel_id'] === 'servcheck_fleet_mix' ? 0 : 1];
+		}, $panels);
+
+		// shared row 40 is placed by users 5 and 6; user 6 already has row 41
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+			if (str_contains($sql, 'AND user_id = 0') && $params === ['servcheck_fleet_health']) {
+				return [['id' => 40, 'priority' => 30, 'refresh_interval' => 300, 'trend_interval' => 0, 'height' => 'double']];
+			}
+
+			if (str_contains($sql, 'AND user_id > 0') && str_contains($sql, 'FROM plugin_intropage_panel_data')) {
+				return [['id' => 41, 'user_id' => 6]];
+			}
+
+			if (str_contains($sql, 'FROM plugin_intropage_panel_dashboard') && $params === [40]) {
+				return [['user_id' => 5], ['user_id' => 6]];
+			}
+
+			return [];
+		};
+		$GLOBALS['__test_insert_ids'] = [52];
+
+		servcheck_intropage_sync(true);
+
+		unset($GLOBALS['__test_insert_ids']);
+
+		$writes = array_values(array_filter($GLOBALS['__test_db_calls'], function ($call) {
+			return $call['fn'] === 'db_execute_prepared' && str_contains($call['sql'], 'plugin_intropage_panel_');
+		}));
+
+		$calls = array_map(function ($call) {
+			return [strtok(trim($call['sql']), "\n"), $call['params']];
+		}, $writes);
+
+		expect($calls)->toBe([
+			['INSERT INTO plugin_intropage_panel_data', ['servcheck_fleet_health', 5, 30, 300, 0, 'double', 301]],
+			['UPDATE IGNORE plugin_intropage_panel_dashboard', [52, 40, 5]],
+			['UPDATE IGNORE plugin_intropage_panel_dashboard', [41, 40, 6]],
+			['DELETE FROM plugin_intropage_panel_dashboard', [40]],
+			['DELETE FROM plugin_intropage_panel_data', [40]],
+		])
+			->and($writes[0]['sql'])->toContain("'grey'")
+			->and($writes[0]['sql'])->toContain('DATE_SUB(NOW(), INTERVAL ? SECOND)')
+			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_mix'])->toBeFalse()
+			->and($GLOBALS['__test_intropage']['enabled']['servcheck_fleet_grid'])->toBeTrue();
+	});
+});
+
 describe('Intropage panel rendering', function () {
 	it('maps card severities to alarms', function () {
 		expect(servcheck_intropage_alarm('down'))->toBe('red')
@@ -352,13 +551,14 @@ describe('Intropage panel rendering', function () {
 	});
 
 	it('renders the card body with its alarm for the requested Sites and saves it', function () {
+		servcheck_intropage_test_grant_realm(8);
 		servcheck_intropage_test_checks([servcheck_intropage_test_check(1, 'web'), servcheck_intropage_test_check(2, '<b>api</b>', 'error')]);
 
-		servcheck_intropage_update(['id' => 42, 'panel_id' => 'servcheck_fleet_health', 'vars' => ['site' => [601, 0]]], 0);
+		servcheck_intropage_update(['id' => 42, 'panel_id' => 'servcheck_fleet_health', 'vars' => ['site' => [601, 0]]], 8);
 
 		$saved = $GLOBALS['__test_panel_results'][0];
 
-		expect($saved['user_id'])->toBe(0)
+		expect($saved['user_id'])->toBe(8)
 			->and($saved['panel']['id'])->toBe(42)
 			->and($saved['panel']['alarm'])->toBe('red')
 			->and($saved['panel']['data'])->toStartWith("<link rel='stylesheet' href='/cacti/plugins/servcheck/css/dashboard.css?v=")
@@ -375,11 +575,12 @@ describe('Intropage panel rendering', function () {
 			$checks[] = servcheck_intropage_test_check($i, 'check-' . $i . '-' . str_repeat('x', 300));
 		}
 
+		servcheck_intropage_test_grant_realm(8);
 		servcheck_intropage_test_checks($checks);
 
 		// an oversized Status Grid links to the Dashboard for the Sites the panel read
-		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => [612, 0, 611]]], 0);
-		servcheck_intropage_update(['id' => 2, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '613,0, 612']], 0);
+		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => [612, 0, 611]]], 8);
+		servcheck_intropage_update(['id' => 2, 'panel_id' => 'servcheck_fleet_grid', 'vars' => ['site' => '613,0, 612']], 8);
 
 		[$from_array, $from_string] = $GLOBALS['__test_panel_results'];
 
@@ -432,7 +633,8 @@ describe('Intropage panel rendering', function () {
 			return str_contains($sql, 'COUNT(*) AS runs') ? $totals : [];
 		};
 
-		servcheck_intropage_update(['id' => 3, 'panel_id' => 'servcheck_fleet_offenders', 'height' => 'normal', 'vars' => ['site' => '621']], 0);
+		servcheck_intropage_test_grant_realm(8);
+		servcheck_intropage_update(['id' => 3, 'panel_id' => 'servcheck_fleet_offenders', 'height' => 'normal', 'vars' => ['site' => '621']], 8);
 
 		$data = $GLOBALS['__test_panel_results'][0]['panel']['data'];
 		$card = servcheck_fleet_card_body('offenders', [621]);
@@ -498,7 +700,8 @@ describe('Intropage panel rendering', function () {
 	});
 
 	it('renders a log card without runs with a grey alarm', function () {
-		servcheck_intropage_update(['id' => 7, 'panel_id' => 'servcheck_fleet_availability', 'vars' => ['site' => '602']], 0);
+		servcheck_intropage_test_grant_realm(8);
+		servcheck_intropage_update(['id' => 7, 'panel_id' => 'servcheck_fleet_availability', 'vars' => ['site' => '602']], 8);
 
 		$saved = $GLOBALS['__test_panel_results'][0];
 
@@ -516,7 +719,8 @@ describe('Intropage panel rendering', function () {
 	});
 
 	it('shows a notice for an unknown panel', function () {
-		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_gone'], 0);
+		servcheck_intropage_test_grant_realm(8);
+		servcheck_intropage_update(['id' => 1, 'panel_id' => 'servcheck_fleet_gone'], 8);
 
 		expect($GLOBALS['__test_panel_results'][0]['panel']['alarm'])->toBe('grey')
 			->and($GLOBALS['__test_panel_results'][0]['panel']['data'])->toContain('no longer available');

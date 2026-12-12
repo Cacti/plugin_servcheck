@@ -282,8 +282,9 @@ if (!function_exists('db_remove_column')) {
 }
 
 if (!function_exists('db_fetch_insert_id')) {
+	// a test may queue the ids of its inserts in $GLOBALS['__test_insert_ids']
 	function db_fetch_insert_id() {
-		return 1;
+		return isset($GLOBALS['__test_insert_ids']) ? array_shift($GLOBALS['__test_insert_ids']) : 1;
 	}
 }
 
@@ -420,7 +421,13 @@ if (!function_exists('cacti_sizeof')) {
 }
 
 if (!function_exists('is_realm_allowed')) {
+	// a test may set $GLOBALS['__test_user_realms'] (user id => realm ids) to
+	// decide another user's realms; the session user holds every realm
 	function is_realm_allowed($realm, $check_user = false) {
+		if ($check_user !== false && isset($GLOBALS['__test_user_realms'])) {
+			return in_array((int) $realm, $GLOBALS['__test_user_realms'][(int) $check_user] ?? [], true);
+		}
+
 		return true;
 	}
 }

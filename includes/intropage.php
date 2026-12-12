@@ -83,8 +83,8 @@ function servcheck_intropage_panels(): array {
 			'name'         => servcheck_intropage_clip($card['title'], 30),
 			'description'  => servcheck_intropage_clip(__('The %s card of the Service Check Dashboard.', $card['title'], 'servcheck'), 200),
 			'class'        => 'servcheck',
-			// PANEL_SYSTEM: the service checks are not scoped per user
-			'level'        => 0,
+			// PANEL_USER: each viewer gets their own render, checked against the Service Check Admin realm
+			'level'        => 1,
 			'width'        => servcheck_intropage_width($key),
 			// users grow a panel with Intropage's height control; content fits its rows
 			'height'       => 'normal',
@@ -169,15 +169,33 @@ function servcheck_intropage_sync(bool $force = false): void {
 		return;
 	}
 
-	$synced = true;
+	$synced   = true;
+	$previous = array_column($registered, null, 'panel_id');
 
 	foreach ($panels as $panel) {
+		$old = $previous[$panel['panel_id']] ?? null;
+
+		// keep a panel an administrator disabled in Intropage disabled
+		if ($old !== null && array_key_exists('enabled', $old)) {
+			$panel['enabled'] = !empty($old['enabled']);
+		}
+
 		$result = intropage_register_panel($panel);
 
 		if ($result !== true) {
 			$synced = false;
 
 			cacti_log('WARNING: Unable to register the Intropage panel ' . $panel['panel_id'] . ': ' . implode(' ', (array) $result), false, 'SERVCHECK');
+
+			continue;
+		}
+
+		// not only when the stored level was 0: after a failed move the level
+		// is already 1, and the unsaved hash brings the retry here
+		if ((int) $panel['level'] !== 0 && !servcheck_intropage_migrate_system_rows($panel['panel_id'])) {
+			$synced = false;
+
+			cacti_log('WARNING: Unable to move the shared result of the Intropage panel ' . $panel['panel_id'] . ' to per-user results, retrying on the next poll', false, 'SERVCHECK');
 		}
 	}
 
@@ -190,6 +208,85 @@ function servcheck_intropage_sync(bool $force = false): void {
 	if ($synced) {
 		set_config_option('servcheck_intropage_sync', $hash);
 	}
+}
+
+/**
+ * Move a former system panel to per-user results. Its shared user 0 result
+ * row would go on serving every viewer the old unchecked render, but users'
+ * dashboards place the panel by that row's id. Each user placing it gets an
+ * empty result row of their own, due at once so the poller fills it through
+ * the realm-checked update, the placements move to it keeping their layout,
+ * and the shared row goes. A failed step stops the move before the shared row
+ * and its placements are removed, so the next sync can finish it.
+ *
+ * @param string $panel_id The Intropage panel id.
+ *
+ * @return bool Whether no shared row is left (true when there was none).
+ */
+function servcheck_intropage_migrate_system_rows(string $panel_id): bool {
+	$shared = db_fetch_assoc_prepared('SELECT id, priority, refresh_interval, trend_interval, height
+		FROM plugin_intropage_panel_data
+		WHERE panel_id = ?
+		AND user_id = 0',
+		[$panel_id]);
+
+	$own = db_fetch_assoc_prepared('SELECT id, user_id
+		FROM plugin_intropage_panel_data
+		WHERE panel_id = ?
+		AND user_id > 0',
+		[$panel_id]);
+
+	$own = array_column(is_array($own) ? $own : [], 'id', 'user_id');
+
+	foreach ((is_array($shared) ? $shared : []) as $row) {
+		$users = db_fetch_assoc_prepared('SELECT DISTINCT user_id
+			FROM plugin_intropage_panel_dashboard
+			WHERE panel_id = ?
+			AND user_id > 0',
+			[$row['id']]);
+
+		foreach ((is_array($users) ? $users : []) as $user) {
+			$user_id = (int) $user['user_id'];
+
+			if (!isset($own[$user_id])) {
+				$inserted = db_execute_prepared("INSERT INTO plugin_intropage_panel_data
+					(panel_id, user_id, data, priority, alarm, refresh_interval, trend_interval, height, last_update)
+					VALUES (?, ?, '', ?, 'grey', ?, ?, ?, DATE_SUB(NOW(), INTERVAL ? SECOND))",
+					[$panel_id, $user_id, $row['priority'], $row['refresh_interval'], $row['trend_interval'], $row['height'], (int) $row['refresh_interval'] + 1]);
+
+				$id = $inserted ? (int) db_fetch_insert_id() : 0;
+
+				if ($id <= 0) {
+					return false;
+				}
+
+				$own[$user_id] = $id;
+			}
+
+			// IGNORE: the user may already place their own row on that dashboard
+			if (!db_execute_prepared('UPDATE IGNORE plugin_intropage_panel_dashboard
+				SET panel_id = ?
+				WHERE panel_id = ?
+				AND user_id = ?',
+				[$own[$user_id], $row['id'], $user_id])) {
+				return false;
+			}
+		}
+
+		if (!db_execute_prepared('DELETE FROM plugin_intropage_panel_dashboard
+			WHERE panel_id = ?',
+			[$row['id']])) {
+			return false;
+		}
+
+		if (!db_execute_prepared('DELETE FROM plugin_intropage_panel_data
+			WHERE id = ?',
+			[$row['id']])) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /**
@@ -253,8 +350,8 @@ function servcheck_intropage_alarm(string $state): string {
 
 /**
  * The timespan the log-based panels cover: the last day. Panels render from
- * the poller without a browser session, and a panel result is shared by
- * every user, so it cannot follow one user's graph timespan.
+ * the poller without a browser session, so they cannot follow a user's graph
+ * timespan.
  *
  * @param int $now The current time.
  *
@@ -349,7 +446,7 @@ function servcheck_intropage_fit(string $html, string $fallback, int $limit = SE
  * triple height panel; 5 when Intropage does not provide the count.
  *
  * @param array $panel   The Intropage panel (height, ...).
- * @param int   $user_id The Intropage user (0 for the poller).
+ * @param int   $user_id The Intropage user.
  *
  * @return int
  */
@@ -386,15 +483,51 @@ function servcheck_intropage_render(string $key, array $sites, ?int $limit = nul
 }
 
 /**
+ * Whether a user holds the Service Check Admin realm (servcheck_test.php),
+ * directly or through a user group. Works without a session, so the poller
+ * can check any user.
+ *
+ * @param int $user_id The user to check.
+ *
+ * @return bool
+ */
+function servcheck_intropage_realm_allowed(int $user_id): bool {
+	$realm = (int) db_fetch_cell_prepared('SELECT id
+		FROM plugin_realms
+		WHERE plugin = ?
+		AND FIND_IN_SET(?, file) > 0',
+		['servcheck', 'servcheck_test.php']);
+
+	if ($realm <= 0 || $user_id <= 0) {
+		return false;
+	}
+
+	// plugin realms are stored in the auth tables offset by 100
+	return (bool) is_realm_allowed($realm + 100, $user_id);
+}
+
+/**
  * Intropage update function for every Service Check panel. The Site scope
- * comes from the panel's 'site' variable (all Sites when absent).
+ * comes from the panel's 'site' variable (all Sites when absent). A user
+ * without the Service Check Admin realm, user 0 included, gets a short notice
+ * instead. The result is always handed to save_panel_result(); Intropage
+ * decides whether to persist it.
  *
  * @param array $panel   The Intropage panel (panel_id, id, vars, ...).
- * @param int   $user_id The Intropage user (0 for the poller).
+ * @param int   $user_id The Intropage user.
  *
  * @return void
  */
 function servcheck_intropage_update(array $panel, int $user_id): void {
+	if (!servcheck_intropage_realm_allowed($user_id)) {
+		$panel['data']  = servcheck_intropage_notice(__('You do not have permission to view the Service Checks.', 'servcheck'));
+		$panel['alarm'] = 'grey';
+
+		save_panel_result($panel, $user_id);
+
+		return;
+	}
+
 	servcheck_fleet_window(servcheck_intropage_window(time()));
 
 	$result = servcheck_intropage_render(servcheck_intropage_card_key((string) ($panel['panel_id'] ?? '')), servcheck_fleet_site_list($panel['vars']['site'] ?? '-1'), servcheck_intropage_lines($panel, $user_id));

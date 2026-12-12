@@ -21,7 +21,8 @@ This README describes the `main` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
-| [Source branch](https://github.com/Cacti/plugin_servcheck/blob/main/INFO) | 1.0 | 1.2.29 |
+| [Source branch](https://github.com/Cacti/plugin_servcheck/blob/main/INFO) | 1.0.1 | 1.2.29 |
+| [Published v1.0](https://github.com/Cacti/plugin_servcheck/releases/tag/v1.0) | 1.0 | 1.2.29 |
 | [Published v0.3](https://github.com/Cacti/plugin_servcheck/releases/tag/v0.3) | 0.3 | 1.2.24 |
 
 Use the published release’s assets and tagged documentation when installing that

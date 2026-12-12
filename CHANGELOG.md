@@ -10,6 +10,7 @@
 
 --- 1.0 ---
 
+* feature: enhance the certificate expiry notification to daily once the certificate expires within 5 days. The days_left > 5 threshold changes behaviour: notifications now go out daily for the last 5 days, not only after expiry
 * security#GHSA-4wq9-cmxp-93rp: Sanitize the CA, proxy and credential list filters and bind them as prepared-statement parameters, grouping the proxy filter's name and hostname match
 * security#GHSA-gw3w-vc47-r4wj: Require a CSRF-checked POST for the Tests list enable and disable actions and the Log History purge action
 * security: Add a version-safe CSP nonce (`plugin_servcheck_csp_nonce()`) to every inline `<script>` tag so pages stay compatible with Cacti's Content-Security-Policy nonce enforcement, while falling back cleanly on older Cacti releases that lack the `CactiSecureHeaders` class

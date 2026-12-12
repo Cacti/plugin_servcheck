@@ -541,7 +541,7 @@ function servcheck_run_test(array $test, bool $force): void {
 			$cert_expiry_interval_days = (int) read_config_option('servcheck_certificate_expiry_email_interval');
 			$new_notify = ($test['days_left'] % $cert_expiry_interval_days) + 1;
 		}
-		// notify once per day when the expiry date is far away 5 days from or less from today
+		// notify daily once the certificate expires within 5 days. The days_left > 5 threshold changes behaviour: notifications now go out daily for the last 5 days, not only after expiry
 		else {
 			$cert_expiry_interval_days = 1;
 			$new_notify = 1;

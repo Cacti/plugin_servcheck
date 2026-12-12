@@ -182,14 +182,20 @@ function servcheck_intropage_sync(bool $force = false): void {
 
 		$result = intropage_register_panel($panel);
 
-		if ($result === true && $old !== null && (int) ($old['level'] ?? 0) === 0 && (int) $panel['level'] !== 0) {
-			servcheck_intropage_migrate_system_rows($panel['panel_id']);
-		}
-
 		if ($result !== true) {
 			$synced = false;
 
 			cacti_log('WARNING: Unable to register the Intropage panel ' . $panel['panel_id'] . ': ' . implode(' ', (array) $result), false, 'SERVCHECK');
+
+			continue;
+		}
+
+		// not only when the stored level was 0: after a failed move the level
+		// is already 1, and the unsaved hash brings the retry here
+		if ((int) $panel['level'] !== 0 && !servcheck_intropage_migrate_system_rows($panel['panel_id'])) {
+			$synced = false;
+
+			cacti_log('WARNING: Unable to move the shared result of the Intropage panel ' . $panel['panel_id'] . ' to per-user results, retrying on the next poll', false, 'SERVCHECK');
 		}
 	}
 
@@ -210,13 +216,14 @@ function servcheck_intropage_sync(bool $force = false): void {
  * dashboards place the panel by that row's id. Each user placing it gets an
  * empty result row of their own, due at once so the poller fills it through
  * the realm-checked update, the placements move to it keeping their layout,
- * and the shared row goes.
+ * and the shared row goes. A failed step stops the move before the shared row
+ * and its placements are removed, so the next sync can finish it.
  *
  * @param string $panel_id The Intropage panel id.
  *
- * @return void
+ * @return bool Whether no shared row is left (true when there was none).
  */
-function servcheck_intropage_migrate_system_rows(string $panel_id): void {
+function servcheck_intropage_migrate_system_rows(string $panel_id): bool {
 	$shared = db_fetch_assoc_prepared('SELECT id, priority, refresh_interval, trend_interval, height
 		FROM plugin_intropage_panel_data
 		WHERE panel_id = ?
@@ -242,30 +249,44 @@ function servcheck_intropage_migrate_system_rows(string $panel_id): void {
 			$user_id = (int) $user['user_id'];
 
 			if (!isset($own[$user_id])) {
-				db_execute_prepared("INSERT INTO plugin_intropage_panel_data
+				$inserted = db_execute_prepared("INSERT INTO plugin_intropage_panel_data
 					(panel_id, user_id, data, priority, alarm, refresh_interval, trend_interval, height, last_update)
 					VALUES (?, ?, '', ?, 'grey', ?, ?, ?, DATE_SUB(NOW(), INTERVAL ? SECOND))",
 					[$panel_id, $user_id, $row['priority'], $row['refresh_interval'], $row['trend_interval'], $row['height'], (int) $row['refresh_interval'] + 1]);
 
-				$own[$user_id] = (int) db_fetch_insert_id();
+				$id = $inserted ? (int) db_fetch_insert_id() : 0;
+
+				if ($id <= 0) {
+					return false;
+				}
+
+				$own[$user_id] = $id;
 			}
 
 			// IGNORE: the user may already place their own row on that dashboard
-			db_execute_prepared('UPDATE IGNORE plugin_intropage_panel_dashboard
+			if (!db_execute_prepared('UPDATE IGNORE plugin_intropage_panel_dashboard
 				SET panel_id = ?
 				WHERE panel_id = ?
 				AND user_id = ?',
-				[$own[$user_id], $row['id'], $user_id]);
+				[$own[$user_id], $row['id'], $user_id])) {
+				return false;
+			}
 		}
 
-		db_execute_prepared('DELETE FROM plugin_intropage_panel_dashboard
+		if (!db_execute_prepared('DELETE FROM plugin_intropage_panel_dashboard
 			WHERE panel_id = ?',
-			[$row['id']]);
+			[$row['id']])) {
+			return false;
+		}
 
-		db_execute_prepared('DELETE FROM plugin_intropage_panel_data
+		if (!db_execute_prepared('DELETE FROM plugin_intropage_panel_data
 			WHERE id = ?',
-			[$row['id']]);
+			[$row['id']])) {
+			return false;
+		}
 	}
+
+	return true;
 }
 
 /**

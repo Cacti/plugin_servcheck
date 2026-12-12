@@ -411,6 +411,69 @@ describe('Intropage panel realm', function () {
 			->and($saved['panel']['data'])->toContain('allowed-check');
 	});
 
+	it('leaves the sync hash unsaved when moving a shared result fails, and finishes the move on the next sync', function (string $failing, int $insert_id) {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+		$hash   = servcheck_intropage_hash($panels);
+
+		// the registrations are already user panels: an earlier move stopped partway
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => 1, 'enabled' => 1];
+		}, $panels);
+
+		$GLOBALS['__test_db_fetch_assoc_handler'] = function (string $sql, array $params): array {
+			if (str_contains($sql, 'AND user_id = 0') && $params === ['servcheck_fleet_grid']) {
+				return [['id' => 40, 'priority' => 30, 'refresh_interval' => 300, 'trend_interval' => 0, 'height' => 'normal']];
+			}
+
+			return str_contains($sql, 'FROM plugin_intropage_panel_dashboard') && $params === [40] ? [['user_id' => 5]] : [];
+		};
+		$GLOBALS['__test_db_execute_prepared_handler'] = function (string $sql) use ($failing): bool {
+			return $failing === '' || !str_contains($sql, $failing);
+		};
+		$GLOBALS['__test_insert_ids'] = [$insert_id];
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_config_options'])->not->toHaveKey('servcheck_intropage_sync')
+			->and(implode("\n", $GLOBALS['__test_cacti_log']))->toContain('Intropage panel servcheck_fleet_grid to per-user results, retrying on the next poll');
+
+		unset($GLOBALS['__test_db_execute_prepared_handler']);
+		$GLOBALS['__test_insert_ids'] = [53];
+		$GLOBALS['__test_db_calls']   = [];
+
+		servcheck_intropage_sync();
+
+		unset($GLOBALS['__test_insert_ids']);
+
+		$last = end($GLOBALS['__test_db_calls']);
+
+		expect($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe($hash)
+			->and($last['sql'])->toContain('DELETE FROM plugin_intropage_panel_data')
+			->and($last['params'])->toBe([40]);
+	})->with([
+		'the insert fails'             => ['INSERT INTO plugin_intropage_panel_data', 52],
+		'the insert has no id'         => ['', 0],
+		'moving the placements fails'  => ['UPDATE IGNORE plugin_intropage_panel_dashboard', 52],
+		'clearing the placements fails' => ['DELETE FROM plugin_intropage_panel_dashboard', 52],
+		'removing the shared row fails' => ['DELETE FROM plugin_intropage_panel_data', 52],
+	]);
+
+	it('saves the sync hash once a former system panel has moved', function () {
+		servcheck_intropage_test_stub_api();
+
+		$panels = servcheck_intropage_panels();
+
+		$GLOBALS['__test_intropage']['existing'] = array_map(function ($panel) {
+			return ['panel_id' => $panel['panel_id'], 'level' => 0, 'enabled' => 1];
+		}, $panels);
+
+		servcheck_intropage_sync();
+
+		expect($GLOBALS['__test_config_options']['servcheck_intropage_sync'])->toBe(servcheck_intropage_hash($panels));
+	});
+
 	it('moves a former system panel to per-user results without losing dashboard placements, and keeps a disabled panel disabled', function () {
 		servcheck_intropage_test_stub_api();
 

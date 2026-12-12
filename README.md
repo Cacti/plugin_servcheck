@@ -125,7 +125,8 @@ is uninstalled; nothing happens while Intropage is absent.
   granted the panel in Intropage sees a short "no permission" notice. Panels registered by an earlier release as
   system panels are re-registered as user panels on the next poller run. Each user who placed one on a dashboard
   keeps the placement, now on a result row of their own that the next poller run fills, and the shared result is
-  removed. A panel an administrator disabled in Intropage stays disabled when servcheck re-registers it.
+  removed; a move that fails partway is finished on the next poller run. A panel an administrator disabled in
+  Intropage stays disabled when servcheck re-registers it.
 - Every panel takes one of Intropage's three columns (`quarter-panel`), except the Status Grid, which takes two
   (`half-panel`). Every panel registers with the normal height; grow it with Intropage's height control.
 - Panel content fits the panel's rows the way Intropage's own panels do: the user's **Number of lines** setting

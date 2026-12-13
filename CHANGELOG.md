@@ -1,9 +1,9 @@
 # ChangeLog
 
---- develop ---
+--- 1.0.2 ---
 
-* issue: Stop logging a PHP notice ("fwrite(): Send of N bytes failed with errno=32 Broken pipe") on every poll when a mail server drops the connection; the socket write failure is now reported only as the test's error
-* feature: Open the Tests list from each Service Health and Certificate Expiry dashboard tile, filtered to exactly the checks the tile counts in the dashboard's Site scope; the Tests list gains the dashboard states in its State filter and new Certificate and Site filters
+* feature#176: Open the Tests list from each Service Health and Certificate Expiry dashboard tile, filtered to exactly the checks the tile counts in the dashboard's Site scope; the Tests list gains the dashboard states in its State filter and new Certificate and Site filters
+* issue#177: Stop logging a PHP notice ("fwrite(): Send of N bytes failed with errno=32 Broken pipe") on every poll when a mail server drops the connection; the socket write failure is now reported only as the test's error
 
 --- 1.0.1 ---
 

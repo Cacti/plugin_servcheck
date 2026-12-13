@@ -606,8 +606,11 @@ function mask_string($string, $all = false) {
 }
 
 /**
- * Runs one network operation, capturing only warnings from the listed functions.
- * Other warnings are passed to the previous handler. Always restores it.
+ * Runs one network operation, capturing only warnings and notices from the
+ * listed functions. PHP reports some socket failures, such as an fwrite()
+ * to a peer that closed the connection (Broken pipe), as E_NOTICE rather
+ * than E_WARNING. Other errors are passed to the previous handler. Always
+ * restores it.
  *
  * @param callable $operation The operation to run.
  * @param array $functions PHP function names whose warnings are expected.
@@ -620,7 +623,7 @@ function servcheck_network_call(callable $operation, array $functions, &$warning
 	$previous = set_error_handler(
 		static function ($severity, $message, $file, $line) use ($functions, &$warning, &$previous) {
 			foreach ($functions as $function) {
-				if ($severity === E_WARNING && str_starts_with($message, $function . '():')) {
+				if (($severity === E_WARNING || $severity === E_NOTICE) && str_starts_with($message, $function . '():')) {
 					if ($warning === '') {
 						$warning = $message;
 					}

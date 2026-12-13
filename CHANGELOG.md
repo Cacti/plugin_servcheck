@@ -1,7 +1,5 @@
 # ChangeLog
 
---- develop ---
-
 --- 1.0.2 ---
 
 * feature#176: Open the Tests list from each Service Health and Certificate Expiry dashboard tile, filtered to exactly the checks the tile counts in the dashboard's Site scope; the Tests list gains the dashboard states in its State filter and new Certificate and Site filters

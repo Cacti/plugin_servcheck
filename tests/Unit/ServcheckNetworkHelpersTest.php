@@ -62,6 +62,30 @@ it('captures an expected warning raised by a listed function', function () {
 	expect($warning)->toContain('preg_match():');
 });
 
+it('captures the broken pipe notice from fwrite() to a closed socket', function () {
+	[$local, $remote] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+	fclose($remote);
+
+	$seen = '';
+
+	set_error_handler(static function ($severity, $message) use (&$seen) {
+		$seen = $message;
+
+		return true;
+	});
+
+	$warning = '';
+	$written = servcheck_network_call(static fn () => fwrite($local, "QUIT\r\n"), ['fwrite'], $warning);
+
+	restore_error_handler();
+	fclose($local);
+
+	expect($written)->toBeFalse();
+	expect($warning)->toContain('fwrite():');
+	expect($warning)->toContain('Broken pipe');
+	expect($seen)->toBe('');
+});
+
 it('passes an unlisted warning through to the previous handler', function () {
 	$seen = '';
 

@@ -3,6 +3,7 @@
 --- develop ---
 
 * issue#181: Show one Notify Accounts picker when editing a service test
+* security: Encode the username and password placed in FTP, SCP and MQTT addresses, so characters such as `/ ? # % :` reach the server unchanged. A value that was stored already encoded as a workaround (for example `%2F` for `/`) must be saved again with the real character
 
 --- 1.0.2 ---
 

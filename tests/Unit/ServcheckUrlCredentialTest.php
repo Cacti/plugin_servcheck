@@ -53,10 +53,10 @@ dataset('url credentials', [
 ]);
 
 it('keeps the host and the login apart for any character', function ($username, $password) {
-	$url = parse_url('ftp://' . servcheck_url_credential($username, $password) . 'ftp.example.org:21/file');
+	$url = parse_url('scp://' . servcheck_url_credential($username, $password) . 'files.example.org:22/file');
 
-	expect($url['host'] ?? null)->toBe('ftp.example.org')
-		->and($url['port'] ?? null)->toBe(21)
+	expect($url['host'] ?? null)->toBe('files.example.org')
+		->and($url['port'] ?? null)->toBe(22)
 		->and($url['path'] ?? null)->toBe('/file')
 		->and(rawurldecode($url['user']))->toBe($username)
 		->and(rawurldecode($url['pass']))->toBe($password);

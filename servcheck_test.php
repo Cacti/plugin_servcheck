@@ -525,16 +525,7 @@ function servcheck_data_edit(): void {
 	?>
 	<script type='text/javascript' <?php print plugin_servcheck_csp_nonce(); ?>>
 
-	<?php
-	print 'if (typeof servcheck_help === "undefined") {' . PHP_EOL;
-	print 'var servcheck_help = {};' . PHP_EOL;
-
-	foreach ($servcheck_help_test as $key => $value) {
-		print 'servcheck_help["' . $key . '"] = "' . $value . '";' . PHP_EOL;
-	}
-	print '}' . PHP_EOL;
-	?>
-
+	var servcheck_test_help = <?php print json_encode($servcheck_help_test, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 
 	$(function() {
 		var msWidth = 100;
@@ -623,7 +614,7 @@ function servcheck_data_edit(): void {
 		$('#row_ssh_hostkey').hide();
 		$('#row_cred_id').hide();
 
-		$('#specific_help').html(servcheck_help[test_type]);
+		$('#specific_help').html(servcheck_test_help[test_type]);
 
 		switch(category) {
 			case 'web':

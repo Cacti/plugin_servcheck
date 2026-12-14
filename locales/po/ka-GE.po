@@ -8,8 +8,8 @@ msgstr ""
 "Project-Id-Version: Cacti\n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
 "POT-Creation-Date: 2026-09-29 21:48+0200\n"
-"PO-Revision-Date: 2026-11-26 05:54+0000\n"
-"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"PO-Revision-Date: 2026-12-15 11:18+0000\n"
+"Last-Translator: Ekaterine papava <papava.e@gtu.ge>\n"
 "Language-Team: Georgian <https://translate.cacti.net/projects/cacti/"
 "servcheck/ka/>\n"
 "Language: ka-GE\n"
@@ -95,27 +95,27 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "AES"
-msgstr ""
+msgstr "AES"
 
 #: includes/arrays.php
 msgid "AES-128"
-msgstr ""
+msgstr "AES-128"
 
 #: includes/arrays.php
 msgid "AES-192"
-msgstr ""
+msgstr "AES-192"
 
 #: includes/arrays.php
 msgid "AES-192-C"
-msgstr ""
+msgstr "AES-192-C"
 
 #: includes/arrays.php
 msgid "AES-256"
-msgstr ""
+msgstr "AES-256"
 
 #: includes/arrays.php
 msgid "AES-256-C"
-msgstr ""
+msgstr "AES-256-C"
 
 #: includes/arrays.php
 msgid "API key auth"
@@ -127,7 +127,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Accepted"
-msgstr "დადასტურებულია"
+msgstr "მიღებულია"
 
 #: includes/arrays.php
 msgid "After having sent the FTP password to the server, libcurl expects a proper reply. This error code indicates that an unexpected code was returned."
@@ -292,7 +292,7 @@ msgstr "შექმნილია"
 
 #: includes/arrays.php setup.php
 msgid "Credential"
-msgstr ""
+msgstr "ავტორიზაციის დეტაი"
 
 #: includes/arrays.php
 msgid "Credential Name"
@@ -312,7 +312,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "DES"
-msgstr ""
+msgstr "DES"
 
 #: includes/arrays.php
 msgid "DNS Name for Query"
@@ -405,11 +405,11 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Error"
-msgstr ""
+msgstr "შეცდომა"
 
 #: includes/arrays.php
 msgid "Error/failed"
-msgstr ""
+msgstr "შეცდომა/ჩავარდნილი"
 
 #: includes/arrays.php
 msgid "Expectation Failed"
@@ -469,7 +469,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Failing"
-msgstr "წარუმატებელი"
+msgstr "ჩავარდება"
 
 #: includes/arrays.php
 msgid "Failure with receiving network data."
@@ -541,7 +541,7 @@ msgstr "HTTPS პორტი"
 
 #: includes/arrays.php
 msgid "Help"
-msgstr ""
+msgstr "დახმარება"
 
 #: includes/arrays.php servcheck_proxy.php
 msgid "Hostname"
@@ -718,7 +718,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "MD5"
-msgstr ""
+msgstr "MD5"
 
 #: includes/arrays.php
 msgid "MQTT plaintext, default port 1883"
@@ -891,7 +891,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Parameters"
-msgstr ""
+msgstr "პარამეტრები"
 
 #: includes/arrays.php
 msgid "Partial Content"
@@ -1087,23 +1087,23 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "SHA"
-msgstr ""
+msgstr "SHA"
 
 #: includes/arrays.php
 msgid "SHA-224"
-msgstr ""
+msgstr "SHA-224"
 
 #: includes/arrays.php
 msgid "SHA-256"
-msgstr ""
+msgstr "SHA-256"
 
 #: includes/arrays.php
 msgid "SHA-392"
-msgstr ""
+msgstr "SHA-392"
 
 #: includes/arrays.php
 msgid "SHA-512"
-msgstr ""
+msgstr "SHA-512"
 
 #: includes/arrays.php
 msgid "SMB encrypted (SMBS) download file, default port 445"
@@ -1577,7 +1577,7 @@ msgstr "გადამოწმების სტრიქონები"
 
 #: includes/arrays.php
 msgid "Warning"
-msgstr ""
+msgstr "გაფრთხილება"
 
 #: includes/arrays.php
 msgid "We were denied access to the resource given in the URL. For FTP, this occurs while trying to change to the remote directory."
@@ -1617,7 +1617,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "[None]"
-msgstr ""
+msgstr "[არცერთი]"
 
 #: includes/arrays.php
 msgid "problem with the local client certificate."
@@ -1731,7 +1731,7 @@ msgstr ""
 
 #: servcheck_credential.php
 msgid "Credentials"
-msgstr ""
+msgstr "ავტორიზაციის დეტალები"
 
 #: servcheck_credential.php servcheck_restapi.php servcheck_test.php
 msgid "Duplicate"
@@ -1753,7 +1753,7 @@ msgstr ""
 
 #: servcheck_credential.php servcheck_restapi.php
 msgid "Type"
-msgstr ""
+msgstr "ტიპი"
 
 #: servcheck_curl_code.php
 msgid "No error codes"
@@ -1843,7 +1843,7 @@ msgstr "ყველა მონიშნული მომხმარებ�
 
 #: servcheck_test.php
 msgid "Attempt"
-msgstr ""
+msgstr "მცდელობა"
 
 #: servcheck_test.php
 msgid "CPU u/CPU s/Memory"
@@ -1851,7 +1851,7 @@ msgstr ""
 
 #: servcheck_test.php
 msgid "Certificate"
-msgstr ""
+msgstr "სერტიფიკატი"
 
 #: servcheck_test.php
 msgid "Checks"
@@ -1897,7 +1897,7 @@ msgstr[1] ""
 
 #: servcheck_test.php
 msgid "Curl"
-msgstr ""
+msgstr "Curl"
 
 #: servcheck_test.php
 msgid "Date"
@@ -1972,7 +1972,7 @@ msgstr ""
 
 #: servcheck_test.php
 msgid "Logs"
-msgstr ""
+msgstr "ჟურნალი"
 
 #: servcheck_test.php
 msgid "N/A (N/A)"
@@ -2062,7 +2062,7 @@ msgstr "სერვისის შემოწმების ისტორ�
 
 #: servcheck_test.php
 msgid "Yes"
-msgstr "დიახ"
+msgstr "კი"
 
 #: servcheck_test.php
 msgid "days"
@@ -2183,7 +2183,7 @@ msgstr ""
 
 #: setup.php
 msgid "Never"
-msgstr ""
+msgstr "არასდროს"
 
 #: setup.php
 msgid "Notification Preferences"

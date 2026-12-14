@@ -91,16 +91,8 @@ function mqtt_try(array $test): array {
 			}
 		}
 
-		// curl needs username with %40 instead of @
-		$cred  = str_replace('@', '%40', $credential['username'] ?? '');
-		$cred .= ':';
-		$cred .= $credential['password'] ?? '';
-		$cred .= '@';
-
-		$debug_cred = str_replace('@', '%40', mask_string($credential['username']));
-		$debug_cred .= ':';
-		$debug_cred .= mask_string($credential['password'], true);
-		$debug_cred .= '@';
+		$cred       = servcheck_url_credential($credential['username'] ?? '', $credential['password'] ?? '');
+		$debug_cred = servcheck_url_credential(mask_string($credential['username'] ?? ''), mask_string($credential['password'] ?? '', true));
 	}
 
 	$parsed = parse_url('//' . $test['hostname']);

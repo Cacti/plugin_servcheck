@@ -75,17 +75,8 @@ function ftp_try(array $test): array {
 
 	if ($service == 'ftp' || $service == 'scp') {
 		if (($cred['type'] ?? '') == 'userpass') {
-			// curl needs username with %40 instead of @
-			$final_cred  = str_replace('@', '%40', $credential['username'] ?? '');
-			$final_cred .= ':';
-			$final_cred .= str_replace('@', '%40', $credential['password'] ?? '');
-			$final_cred .= '@';
-			
-			$debug_final_cred  = str_replace('@', '%40', mask_string($credential['username']));
-			$debug_final_cred .= ':';
-			$debug_final_cred .= str_replace('@', '%40', mask_string($credential['password'], true));
-			$debug_final_cred .= '@';
-	
+			$final_cred       = servcheck_url_credential($credential['username'] ?? '', $credential['password'] ?? '');
+			$debug_final_cred = servcheck_url_credential(mask_string($credential['username'] ?? ''), mask_string($credential['password'] ?? '', true));
 		} else {
 			servcheck_debug('Incorrect credential type, use user/pass');
 			cacti_log('Incorrect credential type, use user/pass');

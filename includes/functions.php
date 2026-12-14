@@ -606,6 +606,21 @@ function mask_string($string, $all = false) {
 }
 
 /**
+ * Builds the login part of a URL. Characters with a meaning in a URL, such
+ * as / ? # @ : and %, are encoded, as they would otherwise end the login
+ * early and make cURL contact a different host. cURL decodes them again
+ * before it logs in. Called from the FTP and MQTT checks.
+ *
+ * @param string $username The username.
+ * @param string $password The password.
+ *
+ * @return string The encoded "username:password@".
+ */
+function servcheck_url_credential(string $username, string $password): string {
+	return rawurlencode($username) . ':' . rawurlencode($password) . '@';
+}
+
+/**
  * Runs one network operation, capturing only warnings and notices from the
  * listed functions. PHP reports some socket failures, such as an fwrite()
  * to a peer that closed the connection (Broken pipe), as E_NOTICE rather

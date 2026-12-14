@@ -617,6 +617,7 @@ $servcheck_test_fields = [
 	'notify_accounts' => [
 		'friendly_name' => __('Notify Accounts', 'servcheck'),
 		'method'        => 'drop_multi',
+		'class'         => 'multiselect',
 		'description'   => __('This is a listing of accounts that will be notified when this service goes down.', 'servcheck'),
 		'array'         => $servcheck_notify_accounts,
 		'value'         => '|arg1:notify_accounts|',

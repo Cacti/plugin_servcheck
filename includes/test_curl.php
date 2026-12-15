@@ -134,7 +134,8 @@ function curl_try(array $test): array {
 	}
 
 	if ($service == 'smb' || $service == 'smbs') {
-		$options[CURLOPT_USERPWD] = str_replace('@', '%40', $credential['username'] ?? '') . ':' . ($credential['password'] ?? '');
+		// cURL sends this login as it is, only the login in a URL or of a proxy is decoded
+		$options[CURLOPT_USERPWD] = ($credential['username'] ?? '') . ':' . ($credential['password'] ?? '');
 	}
 
 	if ($test['ca_id'] > 0) {
@@ -208,7 +209,8 @@ function curl_try(array $test): array {
 				}
 
 				if (($proxy_cred['username'] ?? '') != '') {
-					$options[CURLOPT_PROXYUSERPWD] = $proxy_cred['username'] . ':' . $proxy_cred['password'];
+					// cURL decodes the proxy login
+					$options[CURLOPT_PROXYUSERPWD] = rawurlencode($proxy_cred['username']) . ':' . rawurlencode($proxy_cred['password'] ?? '');
 				}
 			} else {
 				cacti_log('ERROR: Unable to obtain Proxy settings');

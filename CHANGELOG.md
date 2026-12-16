@@ -1,10 +1,10 @@
 # ChangeLog
 
---- develop ---
+--- 1.0.3 ---
 
+* security#183: Encode the username and password placed in FTP, SCP and MQTT addresses, so characters such as `/ ? # % :` reach the server unchanged. A value that was stored already encoded as a workaround (for example `%2F` for `/`) must be saved again with the real character
 * issue#181: Show one Notify Accounts picker when editing a service test
-* security: Encode the username and password placed in FTP, SCP and MQTT addresses, so characters such as `/ ? # % :` reach the server unchanged. A value that was stored already encoded as a workaround (for example `%2F` for `/`) must be saved again with the real character
-* issue: Send an SMB username that holds `@`, and a proxy login that holds a percent sign, to the server unchanged. A proxy user or password that was stored already encoded as a workaround (for example `%25` for `%`) must be saved again with the real character
+* issue#184: Send an SMB username that holds `@`, and a proxy login that holds a percent sign, to the server unchanged. A proxy user or password that was stored already encoded as a workaround (for example `%25` for `%`) must be saved again with the real character
 
 --- 1.0.2 ---
 

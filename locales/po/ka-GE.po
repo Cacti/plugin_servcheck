@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: Cacti\n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
 "POT-Creation-Date: 2026-09-29 21:48+0200\n"
-"PO-Revision-Date: 2026-12-15 11:18+0000\n"
+"PO-Revision-Date: 2026-12-18 17:18+0000\n"
 "Last-Translator: Ekaterine papava <papava.e@gtu.ge>\n"
 "Language-Team: Georgian <https://translate.cacti.net/projects/cacti/"
 "servcheck/ka/>\n"
@@ -300,7 +300,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Credential type"
-msgstr ""
+msgstr "ავტორიზაციის მონაცემის ტიპი"
 
 #: includes/arrays.php
 msgid "Curl return codes"
@@ -367,7 +367,7 @@ msgstr ""
 
 #: includes/arrays.php
 msgid "Enable test"
-msgstr ""
+msgstr "შემოწმების ჩართვა"
 
 #: includes/arrays.php
 msgid "Encrypted IMAP, you can try login and test certificate and user login"

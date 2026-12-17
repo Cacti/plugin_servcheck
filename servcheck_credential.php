@@ -224,12 +224,7 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
-					$cred['data_url'] = get_nfilter_request_var('data_url');
-				} else {
-					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'data_url');
 
 				break;
 			case 'apikey':
@@ -247,12 +242,7 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
-					$cred['data_url'] = get_nfilter_request_var('data_url');
-				} else {
-					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'data_url');
 
 				if (isset_request_var('option_apikey') && array_key_exists(get_nfilter_request_var('option_apikey'), $rest_api_apikey_option)) {
 					$cred['option_apikey'] = get_nfilter_request_var('option_apikey');
@@ -277,19 +267,9 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
-					$cred['data_url'] = get_nfilter_request_var('data_url');
-				} else {
-					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'data_url');
 
-				if (isset_request_var('login_url') && servcheck_http_url_valid(get_nfilter_request_var('login_url'))) {
-					$cred['login_url'] = get_nfilter_request_var('login_url');
-				} else {
-					$_SESSION['sess_error_fields']['login_url'] = 'login_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'login_url');
 
 				if (isset_request_var('token_name') && get_nfilter_request_var('token_name') != '') {
 					$cred['token_name'] = get_filter_request_var('token_name', FILTER_DEFAULT);
@@ -323,19 +303,9 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
-					$cred['data_url'] = get_nfilter_request_var('data_url');
-				} else {
-					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'data_url');
 
-				if (isset_request_var('login_url') && servcheck_http_url_valid(get_nfilter_request_var('login_url'))) {
-					$cred['login_url'] = get_nfilter_request_var('login_url');
-				} else {
-					$_SESSION['sess_error_fields']['login_url'] = 'login_url';
-					raise_message(3);
-				}
+				servcheck_credential_url($cred, 'login_url');
 
 				if (isset_request_var('option_cookie') && array_key_exists(get_nfilter_request_var('option_cookie'), $rest_api_cookie_option)) {
 					$cred['option_cookie'] = get_nfilter_request_var('option_cookie');

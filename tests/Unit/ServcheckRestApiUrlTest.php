@@ -136,14 +136,55 @@ describe('restapi_try()', function () {
 	});
 });
 
+describe('servcheck_credential_url()', function () {
+	beforeEach(function () {
+		$_REQUEST = [];
+		$_SESSION['sess_error_fields'] = [];
+	});
+
+	afterEach(function () {
+		$_REQUEST = [];
+		unset($_SESSION['sess_error_fields']);
+	});
+
+	it('keeps an http or https URL', function (string $field) {
+		$cred = [];
+
+		$_REQUEST[$field] = 'https://api.example.com/v1';
+
+		servcheck_credential_url($cred, $field);
+
+		expect($cred)->toBe([$field => 'https://api.example.com/v1'])
+			->and($_SESSION['sess_error_fields'])->toBe([]);
+	})->with(['data_url', 'login_url']);
+
+	it('marks the field in error for another URL or none', function (?string $url) {
+		$cred = [];
+
+		if ($url !== null) {
+			$_REQUEST['data_url'] = $url;
+		}
+
+		servcheck_credential_url($cred, 'data_url');
+
+		expect($cred)->toBe([])
+			->and($_SESSION['sess_error_fields'])->toBe(['data_url' => 'data_url']);
+	})->with([
+		'file'    => ['file:///etc/passwd'],
+		'gopher'  => ['gopher://example.com/'],
+		'empty'   => [''],
+		'missing' => [null],
+	]);
+});
+
 /*
  * servcheck_credential.php includes Cacti's auth.php at load time, so its
  * form_save() can not be run here; check the source that every login and
- * data URL is checked with servcheck_http_url_valid().
+ * data URL goes through servcheck_credential_url().
  */
-it('checks every credential URL with servcheck_http_url_valid()', function () {
+it('checks every credential URL with servcheck_credential_url()', function () {
 	$source = file_get_contents(__DIR__ . '/../../servcheck_credential.php');
 
 	expect($source)->not->toContain('FILTER_VALIDATE_URL')
-		->and(preg_match_all('/servcheck_http_url_valid\(get_nfilter_request_var\(\'(data_url|login_url)\'\)\)/', $source))->toBe(6);
+		->and(preg_match_all('/servcheck_credential_url\(\$cred, \'(data_url|login_url)\'\);/', $source))->toBe(6);
 });

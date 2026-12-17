@@ -224,7 +224,7 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && get_nfilter_request_var('data_url') != '' && get_filter_request_var('data_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
 					$cred['data_url'] = get_nfilter_request_var('data_url');
 				} else {
 					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
@@ -247,7 +247,7 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && get_nfilter_request_var('data_url') != '' && get_filter_request_var('data_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
 					$cred['data_url'] = get_nfilter_request_var('data_url');
 				} else {
 					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
@@ -277,14 +277,14 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && get_nfilter_request_var('data_url') != '' && get_filter_request_var('data_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
 					$cred['data_url'] = get_nfilter_request_var('data_url');
 				} else {
 					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
 					raise_message(3);
 				}
 
-				if (isset_request_var('login_url') && get_nfilter_request_var('login_url') != '' && get_filter_request_var('login_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('login_url') && servcheck_http_url_valid(get_nfilter_request_var('login_url'))) {
 					$cred['login_url'] = get_nfilter_request_var('login_url');
 				} else {
 					$_SESSION['sess_error_fields']['login_url'] = 'login_url';
@@ -323,14 +323,14 @@ function form_save(): void {
 					raise_message(3);
 				}
 
-				if (isset_request_var('data_url') && get_nfilter_request_var('data_url') != '' && get_filter_request_var('data_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('data_url') && servcheck_http_url_valid(get_nfilter_request_var('data_url'))) {
 					$cred['data_url'] = get_nfilter_request_var('data_url');
 				} else {
 					$_SESSION['sess_error_fields']['data_url'] = 'data_url';
 					raise_message(3);
 				}
 
-				if (isset_request_var('login_url') && get_nfilter_request_var('login_url') != '' && get_filter_request_var('login_url', FILTER_VALIDATE_URL)) {
+				if (isset_request_var('login_url') && servcheck_http_url_valid(get_nfilter_request_var('login_url'))) {
 					$cred['login_url'] = get_nfilter_request_var('login_url');
 				} else {
 					$_SESSION['sess_error_fields']['login_url'] = 'login_url';

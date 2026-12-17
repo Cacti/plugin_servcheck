@@ -74,7 +74,7 @@ function restapi_try(array $test): array {
 			CURLOPT_MAXREDIRS      => 4,
 			CURLOPT_TIMEOUT        => $test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 3) : read_config_option('servcheck_test_max_duration'),
 			CURLOPT_CAINFO         => $ca_info,
-		];
+		] + servcheck_curl_http_protocols();
 
 		[$category,$service] = explode('_', $test['type']);
 

@@ -65,7 +65,7 @@ jobs:
         includes/dashboard_fleet.php
         js/index.php
       test_command: |
-        if [ -f plugins/servcheck/phpunit.xml ] && [ -d plugins/servcheck/tests/Security ]; then
+        if [ -f plugins/servcheck/phpunit.xml ] && [ -d plugins/servcheck/tests/security ]; then
           "$CACTI_PEST_BIN" --configuration=plugins/servcheck/phpunit.xml --coverage-clover="$CACTI_COVERAGE_CLOVER"
         else
           echo "Skipping Pest tests: plugins/servcheck/phpunit.xml or tests/Security not present yet."

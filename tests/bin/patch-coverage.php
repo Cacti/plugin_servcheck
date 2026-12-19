@@ -179,7 +179,7 @@ $unmeasured_allowlist = [
 	// dashboard actions. Their card queries need a live Cacti database (the unit
 	// stubs return no rows), so they are rendered end to end against a live
 	// Cacti; their pure helpers (state classification, timespan hints, chart
-	// fallbacks, layout persistence) are asserted by tests/Unit/DashboardTest.php.
+	// fallbacks, layout persistence) are asserted by tests/unit/dashboard_test.php.
 	'includes/dashboard_common.php',
 	'includes/dashboard_fleet.php',
 	'js/index.php',              // directory-listing guard (a single header() redirect), like the other index.php files

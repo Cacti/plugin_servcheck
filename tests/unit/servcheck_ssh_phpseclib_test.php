@@ -6,6 +6,18 @@ function servcheck_test_class_lookup(array $available): callable {
 	return static fn(string $class): bool => in_array($class, $available, true);
 }
 
+/**
+ * Identify the actual transport for the client and key integration checks.
+ *
+ * @return int Installed major version, or zero if unavailable.
+ */
+function servcheck_test_installed_ssh_version(): int {
+	// A preceding transport test can have aliased the missing library to our fake.
+	return servcheck_phpseclib_version(static function (string $class): bool {
+		return class_exists($class) && !is_a($class, ServcheckFixtureSshClient::class, true);
+	});
+}
+
 it('prefers phpseclib 3 when both versions are installed', function () {
 	expect(servcheck_phpseclib_version(servcheck_test_class_lookup([\phpseclib3\Net\SSH2::class, \phpseclib4\Net\SSH2::class])))->toBe(3);
 });
@@ -19,7 +31,8 @@ it('reports no supported phpseclib when neither version is installed', function 
 });
 
 it('builds the SSH2 and SFTP clients from the phpseclib version Cacti loads', function () {
-	$version = servcheck_phpseclib_version();
+	$version = servcheck_test_installed_ssh_version();
+
 	if ($version === 0) {
 		$this->markTestSkipped('Cacti does not provide phpseclib');
 	}
@@ -29,7 +42,8 @@ it('builds the SSH2 and SFTP clients from the phpseclib version Cacti loads', fu
 });
 
 it('loads private keys with and without a passphrase through the loaded phpseclib', function () {
-	$version = servcheck_phpseclib_version();
+	$version = servcheck_test_installed_ssh_version();
+
 	if ($version === 0) {
 		$this->markTestSkipped('Cacti does not provide phpseclib');
 	}

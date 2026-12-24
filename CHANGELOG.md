@@ -1,5 +1,9 @@
 # ChangeLog
 
+--- develop ---
+
+* issue#191: Keep the Intropage, dashboard and transport tests independent of Pest execution order
+
 --- 1.0.3 ---
 
 * security#183: Encode the username and password placed in FTP, SCP and MQTT addresses, so characters such as `/ ? # % :` reach the server unchanged. A value that was stored already encoded as a workaround (for example `%2F` for `/`) must be saved again with the real character

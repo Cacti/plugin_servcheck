@@ -36,11 +36,15 @@ beforeAll(function () {
 	servcheck_test_load(__DIR__ . '/../../includes/functions.php');
 });
 
+beforeEach(function () {
+	$this->ports = $GLOBALS['service_types_ports'];
+});
+
 afterEach(function () {
 	$GLOBALS['__test_db_fetch_row_prepared_return']  = array();
 	$GLOBALS['__test_db_fetch_cell_prepared_return'] = '';
 	$GLOBALS['__test_user_settings']                 = array();
-	$GLOBALS['service_types_ports']                  = array();
+	$GLOBALS['service_types_ports']                  = $this->ports;
 });
 
 // ---------------------------------------------------------------------------

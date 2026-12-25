@@ -35,8 +35,7 @@ if (!function_exists('save_panel_result')) {
 }
 
 /**
- * Stub Intropage's registration API. Declared on first use rather than when
- * the file loads, so the "Intropage absent" cases run first.
+ * Stub Intropage's registration API for panels with the plugin installed.
  *
  * @return void
  */
@@ -111,6 +110,40 @@ function servcheck_intropage_test_checks(array $checks): void {
 	};
 }
 
+/**
+ * Start a fresh PHP request when optional functions or cached counts would leak
+ * from a previous test. Load the same database spies used by the Pest worker.
+ *
+ * @param string $code Test statements that print one JSON result.
+ *
+ * @return mixed Decoded result from the probe.
+ *
+ * @throws RuntimeException If the interpreter exits unsuccessfully.
+ * @throws JsonException    If the probe fails to return its result.
+ */
+function servcheck_test_fresh_request(string $code) {
+	$bootstrap = <<<'PHP'
+		require $argv[1];
+		require $argv[2];
+		$GLOBALS['__test_db_calls']       = [];
+		$GLOBALS['__test_intropage']      = [];
+		PHP;
+
+	$command = [
+		PHP_BINARY, '-r', $bootstrap . $code, '--',
+		dirname(__DIR__) . '/bootstrap-unit.php',
+		dirname(__DIR__, 2) . '/includes/intropage.php',
+	];
+
+	exec(implode(' ', array_map('escapeshellarg', $command)), $output, $status);
+
+	if ($status !== 0) {
+		throw new RuntimeException("Test request exited with status $status");
+	}
+
+	return json_decode(implode("\n", $output), true, 512, JSON_THROW_ON_ERROR);
+}
+
 beforeAll(function () {
 	require_once dirname(__DIR__, 2) . '/setup.php';
 	require_once dirname(__DIR__, 2) . '/includes/intropage.php';
@@ -134,39 +167,50 @@ afterEach(function () {
 describe('Intropage absent', function () {
 	it('does nothing while Intropage is absent', function () {
 		if (function_exists('intropage_register_panel')) {
-			$this->markTestSkipped('The Intropage API stubs are already declared.');
+			[$calls, $state] = servcheck_test_fresh_request(<<<'PHP'
+				servcheck_intropage_sync(true);
+				echo json_encode([$GLOBALS['__test_db_calls'], $GLOBALS['__test_intropage']]);
+				PHP);
+		} else {
+			servcheck_intropage_sync(true);
+			$calls = $GLOBALS['__test_db_calls'];
+			$state = $GLOBALS['__test_intropage'];
 		}
 
-		servcheck_intropage_sync(true);
-
-		expect($GLOBALS['__test_intropage'])->toBe([]);
+		expect($calls)->toBe([])
+			->and($state)->toBe([]);
 	});
 
 	it('still forgets the sync state on uninstall', function () {
 		if (function_exists('intropage_unregister_plugin_panels')) {
-			$this->markTestSkipped('The Intropage API stubs are already declared.');
+			[$calls, $state] = servcheck_test_fresh_request(<<<'PHP'
+				servcheck_intropage_unregister();
+				echo json_encode([$GLOBALS['__test_db_calls'], $GLOBALS['__test_intropage']]);
+				PHP);
+		} else {
+			servcheck_intropage_unregister();
+			$calls = $GLOBALS['__test_db_calls'];
+			$state = $GLOBALS['__test_intropage'];
 		}
 
-		servcheck_intropage_unregister();
-
-		expect($GLOBALS['__test_intropage'])->toBe([])
-			->and($GLOBALS['__test_db_calls'][0]['params'])->toBe(['servcheck_intropage_sync']);
+		expect($state)->toBe([])
+			->and($calls[0]['params'])->toBe(['servcheck_intropage_sync']);
 	});
 
 	it('budgets five rows without the Intropage line count', function () {
-		if (function_exists('get_panel_lines_count')) {
-			$this->markTestSkipped('The Intropage line count stub is already declared.');
-		}
+		$value = function_exists('get_panel_lines_count')
+			? servcheck_test_fresh_request('echo json_encode(servcheck_intropage_lines([\'height\' => \'triple\'], 3));')
+			: servcheck_intropage_lines(['height' => 'triple'], 3);
 
-		expect(servcheck_intropage_lines(['height' => 'triple'], 3))->toBe(5);
+		expect($value)->toBe(5);
 	});
 
 	it('declares the site variable as a string without the Intropage type list', function () {
-		if (function_exists('intropage_registration_request_var_types')) {
-			$this->markTestSkipped('The Intropage type list stub is already declared.');
-		}
+		$value = function_exists('intropage_registration_request_var_types')
+			? servcheck_test_fresh_request('echo json_encode(servcheck_intropage_site_var_type());')
+			: servcheck_intropage_site_var_type();
 
-		expect(servcheck_intropage_site_var_type())->toBe('string');
+		expect($value)->toBe('string');
 	});
 });
 

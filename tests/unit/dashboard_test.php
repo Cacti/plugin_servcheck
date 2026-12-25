@@ -58,8 +58,9 @@ it('escapes check names, hosts and errors in the rendered cards', function () {
 		return str_contains($sql, 'FROM plugin_servcheck_test AS t') ? [$hostile] : [];
 	};
 
-	$grid   = servcheck_fleet_render_card('grid', []);
-	$health = servcheck_fleet_render_card('health', []);
+	// The fleet caches rows per site for the duration of the request.
+	$grid   = servcheck_fleet_render_card('grid', [701]);
+	$health = servcheck_fleet_render_card('health', [701]);
 
 	expect($grid)->toContain('data-card="grid" data-severity="down"')
 		->and($grid)->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')

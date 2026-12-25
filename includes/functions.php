@@ -816,6 +816,53 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
 }
 
 /**
+ * Checks that a URL is an http or https URL, as the REST API credential's
+ * login and data URLs must be.
+ *
+ * @param mixed $url The URL; a request value may also be an array.
+ *
+ * @return bool True for a valid http or https URL.
+ */
+function servcheck_http_url_valid(mixed $url): bool {
+	return is_string($url)
+		&& filter_var($url, FILTER_VALIDATE_URL) !== false
+		&& in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true);
+}
+
+/**
+ * Copies a credential URL from the request when it is an http or https URL,
+ * and otherwise marks the form field in error.
+ *
+ * @param array  $cred  The credential being saved.
+ * @param string $field The request variable and credential key.
+ *
+ * @return void
+ */
+function servcheck_credential_url(array &$cred, string $field): void {
+	$url = isset_request_var($field) ? get_nfilter_request_var($field) : '';
+
+	if (servcheck_http_url_valid($url)) {
+		$cred[$field] = $url;
+	} else {
+		$_SESSION['sess_error_fields'][$field] = $field;
+		raise_message(3);
+	}
+}
+
+/**
+ * Builds the cURL options that limit a transfer, and every redirect it
+ * follows, to HTTP and HTTPS.
+ *
+ * @return array<int, int> The cURL option map keyed by CURLOPT_* constant.
+ */
+function servcheck_curl_http_protocols(): array {
+	return [
+		CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+		CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+	];
+}
+
+/**
  * Runs the common service-check preamble: validates the hostname, loads and
  * decrypts the stored credential, and appends the default port for the test
  * type when the hostname does not already specify one. Centralises the setup

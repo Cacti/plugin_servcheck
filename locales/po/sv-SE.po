@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
 "POT-Creation-Date: 2026-09-29 21:48+0200\n"
-"PO-Revision-Date: 2026-11-09 22:18+0000\n"
+"PO-Revision-Date: 2026-12-26 12:11+0000\n"
 "Last-Translator: Daniel Nylander <daniel@danielnylander.se>\n"
 "Language-Team: Swedish <https://translate.cacti.net/projects/cacti/servcheck/"
 "sv/>\n"
@@ -773,7 +773,7 @@ msgstr "LDAP-sökfilter, till exempel ,OU=anygroup,DC=example,DC=com"
 
 #: includes/arrays.php
 msgid "Last 6 hours"
-msgstr "Senaste 6 timmarna"
+msgstr "Senaste 6 timmar"
 
 #: includes/arrays.php
 msgid "Last day"
@@ -1816,7 +1816,7 @@ msgstr "Logghistorik"
 
 #: includes/functions.php
 msgid "No data"
-msgstr "Inga data"
+msgstr "Ingen data"
 
 #: servcheck_ca.php
 #, php-format

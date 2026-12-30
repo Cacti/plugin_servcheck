@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
 "POT-Creation-Date: 2026-09-29 21:48+0200\n"
-"PO-Revision-Date: 2026-12-26 12:11+0000\n"
+"PO-Revision-Date: 2026-12-31 05:03+0000\n"
 "Last-Translator: Daniel Nylander <daniel@danielnylander.se>\n"
 "Language-Team: Swedish <https://translate.cacti.net/projects/cacti/servcheck/"
 "sv/>\n"
@@ -1914,7 +1914,7 @@ msgstr "Inloggningsuppgift [ny]"
 
 #: servcheck_credential.php
 msgid "Credentials"
-msgstr "Inloggningsuppgifter"
+msgstr "Autentiseringsuppgifter"
 
 #: servcheck_credential.php servcheck_restapi.php servcheck_test.php
 msgid "Duplicate"

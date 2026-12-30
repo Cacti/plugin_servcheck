@@ -36,7 +36,7 @@ beforeEach(function () {
 	$this->serve = function (array $answers, bool $tls = false): string {
 		$this->servers[] = $server = servcheck_test_http_server($answers, $tls, true);
 
-		return '127.0.0.1:' . $server['port'];
+		return ($tls ? 'https://127.0.0.1:' : 'http://127.0.0.1:') . $server['port'];
 	};
 
 	$this->check = static function (string $type, array $credential, string $hostname = ''): array {
@@ -69,13 +69,13 @@ $credentials = [
 
 it('sends nothing to another server and reports the redirect', function (int $status, string $type, array $credential) {
 	$other = ($this->serve)([[200, 'other']]);
-	$url   = 'http://' . ($this->serve)([[$status, 'moved', "Location: http://$other/v2?a=b\r\n"]]) . '/v1';
+	$url   = ($this->serve)([[$status, 'moved', "Location: $other/v2?a=b\r\n"]]) . '/v1';
 
 	$results = ($this->check)($type, $credential + ['data_url' => $url, 'login_url' => $url]);
 
 	expect(servcheck_test_server_log($this->servers[0]))->toBe([])
 		->and($results['result'])->toBe('error')
-		->and($results['error'])->toBe('Redirect to another server was not followed: http://' . $other);
+		->and($results['error'])->toBe('Redirect to another server was not followed: ' . $other);
 })->with([302, 307])->with($credentials);
 
 it('follows a redirect on the same server with the credential', function (int $status, string $request, array $option) {
@@ -129,14 +129,14 @@ it('sends no body after a redirect that changes the request to GET', function ()
 
 it('follows a redirect from http to https on the same host', function () {
 	$secure = ($this->serve)([[200, 'found']], true);
-	$url    = 'http://' . ($this->serve)([[301, 'moved', "Location: https://$secure/v1\r\n"]]) . '/v1';
+	$url    = ($this->serve)([[301, 'moved', "Location: $secure/v1\r\n"]]) . '/v1';
 
 	expect(($this->check)('apikey', ['option_apikey' => 'custom', 'data_url' => $url])['result'])->toBe('ok')
 		->and(servcheck_test_server_log($this->servers[0]))->toBe(['GET /v1 HTTP/1.1', 'X-Key: key']);
 });
 
 it('stops after four redirects', function () {
-	$url = 'http://' . ($this->serve)(array_fill(0, 6, [302, 'moved', "Location: /v1\r\n"])) . '/v1';
+	$url = ($this->serve)(array_fill(0, 6, [302, 'moved', "Location: /v1\r\n"])) . '/v1';
 
 	expect(($this->check)('apikey', ['option_apikey' => 'custom', 'data_url' => $url])['error'])->toBe('Too many redirects')
 		->and(preg_grep('/^GET/', servcheck_test_server_log($this->servers[0])))->toHaveCount(5);
@@ -144,7 +144,7 @@ it('stops after four redirects', function () {
 
 it('uses the cookie of a login that redirects', function (bool $same) {
 	$other = ($this->serve)([[200, 'other']]);
-	$url   = 'http://' . ($this->serve)([[302, 'moved', "Set-Cookie: session=abc; Path=/\r\nLocation: " . ($same ? '/home' : "http://$other/home") . "\r\n"], ...($same ? [[200, 'home']] : []), [200, 'found']]);
+	$url   = ($this->serve)([[302, 'moved', "Set-Cookie: session=abc; Path=/\r\nLocation: " . ($same ? '/home' : "$other/home") . "\r\n"], ...($same ? [[200, 'home']] : []), [200, 'found']]);
 
 	$results = ($this->check)('cookie', ['option_cookie' => 'json', 'data_url' => $url . '/data', 'login_url' => $url . '/login']);
 	$log     = servcheck_test_server_log($this->servers[1]);
@@ -156,9 +156,9 @@ it('uses the cookie of a login that redirects', function (bool $same) {
 
 it('sends the login of a web check only to its own server', function () {
 	$other = ($this->serve)([[200, 'found']]);
-	$first = ($this->serve)([[302, 'moved', 'Location: http://localhost:' . explode(':', $other)[1] . "/\r\n"]]);
+	$first = ($this->serve)([[302, 'moved', 'Location: http://localhost:' . parse_url($other, PHP_URL_PORT) . "/\r\n"]]);
 
-	expect(($this->check)('userpass', [], $first)['result'])->toBe('ok')
+	expect(($this->check)('userpass', [], explode('//', $first)[1])['result'])->toBe('ok')
 		->and(servcheck_test_server_log($this->servers[1]))->toBe(['GET / HTTP/1.1', 'Authorization: Basic ' . base64_encode('user:secret')])
 		->and(servcheck_test_server_log($this->servers[0]))->toBe(['GET / HTTP/1.1']);
 });
@@ -174,8 +174,8 @@ it('compares the servers of two addresses', function (string $from, string $to, 
 	['http://a/x', 'http://a:8080/y', false],
 	['https://a/x', 'https://a:8443/y', false],
 	['http://a/x', 'http://b/y', false],
-	['http://a/x', 'http://b@a.b/y', false],
-	['http://a/x', 'http:///y', false],
+	['https://a/x', 'https://a@b/y', false],
+	['https://a/x', 'https:///y', false],
 ]);
 
 it('stops a download at the size limit and uses what it has', function () {

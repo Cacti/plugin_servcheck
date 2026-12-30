@@ -129,7 +129,7 @@ it('accepts an error status with the maintenance search string', function (strin
 
 	$address = '127.0.0.1:' . $this->server['port'];
 
-	($this->credential)('basic', ['username' => 'user', 'password' => 'secret', 'data_url' => 'http://' . $address . '/v1']);
+	($this->credential)('basic', ['username' => 'user', 'password' => 'secret', 'data_url' => 'http://127.0.0.1:' . $this->server['port'] . '/v1']);
 
 	$test    = ($this->check)(['type' => $type, 'hostname' => $address, 'dns_query' => '/resolve', 'cred_id' => $type == 'rest_basic' ? 5 : 0, 'requiresauth' => 'on', 'search' => $search, 'search_maint' => 'planned work']);
 	$results = match ($type) {

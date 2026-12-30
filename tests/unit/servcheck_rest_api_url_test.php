@@ -69,21 +69,25 @@ it('limits cURL to HTTP and HTTPS, redirects included', function () {
 });
 
 /**
- * Starts a server for one HTTP request that sends $answer.
+ * Starts a server for one HTTP request that sends $answer, over TLS when it
+ * gets a file with a certificate and its key.
  *
  * @return array The process and the port.
  */
-function servcheck_test_restapi_server(string $answer): array {
+function servcheck_test_restapi_server(string $answer, string $pem = ''): array {
 	$code = <<<'PHP'
-		$server = stream_socket_server('tcp://127.0.0.1:0');
+		$server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['ssl' => ['local_cert' => $argv[2]]]));
 		echo stream_socket_get_name($server, false), "\n";
 		$client = stream_socket_accept($server, 10);
+		if ($argv[2] !== '') {
+			stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
+		}
 		fread($client, 65536);
 		fwrite($client, base64_decode($argv[1]));
 		fclose($client);
 		PHP;
 
-	$process = proc_open([PHP_BINARY, '-r', $code, '--', base64_encode($answer)], [1 => ['pipe', 'w']], $pipes);
+	$process = proc_open([PHP_BINARY, '-r', $code, '--', base64_encode($answer), $pem], [1 => ['pipe', 'w']], $pipes);
 	$address = trim((string) fgets($pipes[1]));
 
 	return [$process, (int) substr($address, strrpos($address, ':') + 1)];
@@ -94,7 +98,7 @@ function servcheck_test_restapi_check(string $data_url): array {
 	$GLOBALS['__test_db_fetch_row_prepared_return']  = ['id' => 5, 'type' => 'basic'];
 
 	return restapi_try([
-		'type' => 'rest_basic', 'hostname' => 'api.example.org', 'cred_id' => 5, 'duration_trigger' => 0, 'checkcert' => '',
+		'type' => 'rest_basic', 'hostname' => 'api.example.org', 'cred_id' => 5, 'duration_trigger' => 0, 'checkcert' => '', 'certexpirenotify' => 'on',
 		'search' => '', 'search_failed' => '', 'search_maint' => '',
 	]);
 }
@@ -133,6 +137,24 @@ describe('restapi_try()', function () {
 
 		expect($results['result'])->toBe('ok')
 			->and($results['data'])->toContain('ok');
+	});
+
+	it('returns the certificate expiry date of an https URL', function () {
+		$pem  = tempnam(sys_get_temp_dir(), 'srvck');
+		$key  = openssl_pkey_new(['private_key_bits' => 2048]);
+		$cert = openssl_csr_sign(openssl_csr_new(['commonName' => 'localhost'], $key), null, $key, 20);
+		openssl_x509_export($cert, $cert_text);
+		openssl_pkey_export($key, $key_text);
+		file_put_contents($pem, $cert_text . $key_text);
+
+		[$this->server, $port] = servcheck_test_restapi_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok", $pem);
+
+		$results = servcheck_test_restapi_check('https://127.0.0.1:' . $port . '/v1/status');
+
+		unlink($pem);
+
+		expect($results['result'])->toBe('ok')
+			->and(strtotime($results['options']['certinfo'][0]['Expire date'] ?? ''))->toBe(openssl_x509_parse($cert)['validTo_time_t']);
 	});
 });
 

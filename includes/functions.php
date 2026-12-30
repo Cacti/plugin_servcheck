@@ -522,8 +522,8 @@ function servcheck_log_retention(): int {
 }
 
 /**
- * Whether a test type runs over TLS, so its Check Certificate setting
- * applies.
+ * Whether a test type runs over TLS, so its Check Certificate and
+ * certificate expiration settings apply.
  *
  * @param string $type The test type, e.g. 'web_https'.
  *

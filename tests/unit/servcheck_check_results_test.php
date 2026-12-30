@@ -147,8 +147,6 @@ it('accepts an error status with the maintenance search string', function (strin
 
 it('looks for the maintenance string in a DNS answer without the search string', function (string $maintenance, string $expected) {
 	$this->server = servcheck_test_server(<<<'PHP'
-		$dns = stream_socket_server('udp://' . stream_socket_get_name($server, false), $errno, $errstr, STREAM_SERVER_BIND);
-
 		foreach (['A', 'AAAA'] as $query) {
 			$packet = stream_socket_recvfrom($dns, 512, 0, $client);
 			$answer = $query == 'A' ? "\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04\xc0\0\x02\x07" : '';

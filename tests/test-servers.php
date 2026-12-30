@@ -21,8 +21,9 @@
  */
 
 /**
- * Starts a server that runs $code with $server (the listening socket), $log
- * (a function that records a line) and $input (the decoded $input).
+ * Starts a server that runs $code with $server (the listening socket), $dns (a
+ * UDP socket with the same port), $log (a function that records a line) and
+ * $input (the decoded $input).
  *
  * @return array{process: resource, port: int, log: string, pem: string}
  */
@@ -42,6 +43,7 @@ function servcheck_test_server(string $code, array $input): array {
 		$input  = unserialize(base64_decode($input), ['allowed_classes' => false]);
 		$log    = static fn ($line) => file_put_contents($logfile, $line . "\n", FILE_APPEND);
 		$server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['ssl' => ['local_cert' => $pem, 'verify_peer' => false]]));
+		$dns = stream_socket_server('udp://' . stream_socket_get_name($server, false), $errno, $errstr, STREAM_SERVER_BIND);
 		echo stream_socket_get_name($server, false), "\n";
 		PHP;
 

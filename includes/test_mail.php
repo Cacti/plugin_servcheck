@@ -482,7 +482,8 @@ function servcheck_mail_reply(string &$data, $reply, string $step, string ...$ac
 	$lines = explode("\n", trim((string) $reply));
 	$last  = trim((string) end($lines));
 
-	if ($last === '') {
+	// a reply ends with a full line, and an SMTP reply with one that has no "-" after the code
+	if ($last === '' || !str_ends_with((string) $reply, "\n") || preg_match('/^\d{3}-/', $last)) {
 		throw new \RuntimeException('Mail server closed the connection');
 	}
 

@@ -96,7 +96,8 @@ function servcheck_test_http_server(array $answers, bool $tls = false): array {
  * Starts a mail server for one connection. The first reply is the greeting,
  * each other reply answers one received line, and every line is recorded. The
  * server starts TLS after a reply that accepts STARTTLS or STLS. "{tag}" in a
- * reply is the tag of the last tagged IMAP command.
+ * reply is the tag of the last tagged IMAP command. A null closes the connection
+ * after the reply before it.
  */
 function servcheck_test_mail_server(array $replies, bool $tls = false): array {
 	return servcheck_test_server(<<<'PHP'
@@ -109,16 +110,18 @@ function servcheck_test_mail_server(array $replies, bool $tls = false): array {
 		$tag  = '';
 		$line = '';
 
-		foreach ($input['replies'] as $reply) {
+		foreach ($input['replies'] as $number => $reply) {
 			fwrite($client, str_replace('{tag}', $tag, $reply) . "\r\n");
 
 			if (preg_match('/(STARTTLS|STLS)$/', $line) && preg_match('/^(220|\+OK|\S+ OK)/', $reply)) {
 				$log('TLS ' . (int) stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_SERVER));
 			}
 
-			$line = fgets($client);
+			// a null as the next reply closes the connection at once
+			$line = in_array(null, array_slice($input['replies'], $number + 1, 1), true) ? false : fgets($client);
 
 			if ($line === false) {
+				fclose($client);
 				break;
 			}
 

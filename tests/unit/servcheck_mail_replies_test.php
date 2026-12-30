@@ -130,6 +130,7 @@ it('reports a refused step as an error with the reply of the server', function (
 	'SMTPS login'        => ['mail_smtps', true, ['220 mx', '250 AUTH LOGIN', '334 x', '334 x', '535 5.7.8 failed'], 'Mail server refused the login: 535 5.7.8 failed'],
 	'SMTPS AUTH PLAIN'   => ['mail_smtps', true, ['220 mx', '250 AUTH PLAIN', '535 5.7.8 failed'], 'Mail server refused the login: 535 5.7.8 failed'],
 	'SMTPS AUTH'         => ['mail_smtps', true, ['220 mx', '250 mx', '503 no AUTH'], 'Mail server refused the login: 503 no AUTH'],
+	'SMTPS login reply'  => ['mail_smtps', true, ['220 mx', '250 AUTH PLAIN', '250 ok'], 'Mail server refused the login: 250 ok'],
 	'POP3 greeting'      => ['mail_pop3', false, ['-ERR busy'], 'Mail server refused the connection: -ERR busy'],
 	'POP3S greeting'     => ['mail_pop3s', false, ['-ERR busy'], 'Mail server refused the connection: -ERR busy'],
 	'POP3 STARTTLS'      => ['mail_pop3tls', false, ['+OK', '-ERR no TLS'], 'Mail server refused STARTTLS: -ERR no TLS'],
@@ -152,9 +153,24 @@ it('keeps the replies of a refused login', function () {
 	expect($results['data'])->toContain('+OK hello')->toContain('-ERR failed');
 });
 
-it('reports a server that closes the connection', function () {
-	$results = ($this->run)('mail_imap', ['* OK', "* CAPABILITY AUTH=PLAIN\r\n{tag} OK"], true);
+it('reports a server that closes the connection', function (string $type, bool $login, array $replies) {
+	$results = ($this->run)($type, $replies, $login, $type == 'mail_smtps');
 
 	expect($results['result'])->toBe('error')
 		->and($results['error'])->toBe('Mail server closed the connection');
-});
+})->with([
+	'before a reply'    => ['mail_imap', true, ['* OK', "* CAPABILITY AUTH=PLAIN\r\n{tag} OK"]],
+	'in the login'      => ['mail_smtps', true, ['220 mx', '250 AUTH PLAIN', '235-ok', null]],
+	'in the greeting'   => ['mail_smtps', false, ['220-mx', null]],
+	'in the EHLO reply' => ['mail_smtp', false, ['220 mx', "250-mx\r\n250-SIZE", null]],
+]);
+
+it('takes a line without its end as a closed connection', function (string $reply) {
+	$data = '';
+
+	expect(static function () use ($reply, &$data) {
+		servcheck_mail_reply($data, $reply, 'the login', '235', '+OK');
+	})->toThrow(RuntimeException::class, 'Mail server closed the connection');
+
+	expect($data)->toBe($reply);
+})->with(['235 o', '+OK']);

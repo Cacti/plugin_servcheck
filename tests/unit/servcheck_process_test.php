@@ -226,3 +226,39 @@ describe('certificate dates', function () {
 		'not read' => [[], false],
 	]);
 });
+
+describe('long duration', function () {
+	beforeEach(function () {
+		// runs the check with each duration; returns the counts and the mail subjects
+		$this->durations = function (array $durations): array {
+			$counts = $subjects = [];
+
+			foreach ($durations as $duration) {
+				$state    = ($this->run)([], $duration);
+				$counts[] = $state['test']['triggered_duration'];
+
+				foreach ($state['mails'] as $mail) {
+					$subjects[] = substr($mail['subject'], strlen('[Cacti servcheck - check] '));
+				}
+			}
+
+			return [$counts, $subjects];
+		};
+	});
+
+	it('counts only slow runs in a row', function () {
+		($this->start)(['duration_trigger' => 5, 'duration_count' => 3]);
+
+		expect(($this->durations)([9, 0, 9, 9, 0, 9]))->toBe([[1, 0, 1, 2, 0, 1], []]);
+	});
+
+	it('sends one mail when the limit is reached and one after it', function () {
+		($this->start)(['duration_trigger' => 5, 'duration_count' => 2]);
+
+		[$counts, $subjects] = ($this->durations)([9, 9, 9, 0, 0]);
+
+		expect($subjects)->toBe(['Service long duration detected', 'Service long duration restored to normal'])
+			->and($counts[3])->toBe(0)
+			->and($counts[4])->toBe(0);
+	});
+});

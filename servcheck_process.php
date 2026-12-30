@@ -583,7 +583,9 @@ function servcheck_run_test(array $test, bool $force): void {
 	if ($test['duration_trigger'] > 0 && $test['duration_count'] > 0 && $results['result'] == 'ok') {
 		$test['durs'] = [];
 
-		if ($results['duration'] > $test['duration_trigger']) {
+		$slow = $results['duration'] > $test['duration_trigger'];
+
+		if ($slow) {
 			$test['triggered_duration']++;
 		}
 
@@ -601,23 +603,27 @@ function servcheck_run_test(array $test, bool $force): void {
 			}
 		}
 
-		if ($test['triggered_duration'] == $test['duration_count']) {
+		if ($slow && $test['triggered_duration'] == $test['duration_count']) {
 			servcheck_debug('Long duration detected, sending notification');
 
 			$test['notify_duration'] = true;
 			$test['duration_state']  = 'ko';
 			$test['triggered_duration']++;
-		} elseif ($test['triggered_duration'] > $test['duration_count']) {
+		} elseif ($slow && $test['triggered_duration'] > $test['duration_count']) {
 			servcheck_debug('Long duration issue continue');
 
 			$test['triggered_duration']++;
 		}
 
-		if ($results['duration'] < $test['duration_trigger'] && $test['triggered_duration'] >= $test['duration_count']) {
-			servcheck_debug('Normal duration detected, sending notification');
+		if (!$slow) {
+			if ($test['triggered_duration'] >= $test['duration_count']) {
+				servcheck_debug('Normal duration detected, sending notification');
 
-			$test['notify_duration']    = true;
-			$test['duration_state']     = 'ok';
+				$test['notify_duration'] = true;
+				$test['duration_state']  = 'ok';
+			}
+
+			// only slow runs in a row count
 			$test['triggered_duration'] = 0;
 		}
 	}

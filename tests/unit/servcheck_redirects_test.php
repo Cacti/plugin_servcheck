@@ -92,6 +92,34 @@ it('follows a redirect on the same server with the credential', function (int $s
 	'POST 307' => [307, 'POST /v2 HTTP/1.1', ['option_apikey' => 'post_json']],
 ]);
 
+it('finds the token of a login that redirects on the same server', function () {
+	$this->servers[] = $server = servcheck_test_http_server([[307, 'moved', "Location: /login2\r\n"], [200, '{"token":"T1"}'], [200, 'found']]);
+
+	$url = 'http://127.0.0.1:' . $server['port'];
+
+	expect(($this->check)('oauth2', ['token_name' => 'Bearer', 'login_url' => $url . '/login', 'data_url' => $url . '/data'])['result'])->toBe('ok')
+		->and(servcheck_test_server_log($server))->toBe(['POST /login HTTP/1.1', 'POST /login2 HTTP/1.1', 'GET /data HTTP/1.1', 'Authorization: Bearer T1']);
+});
+
+it('applies the time limit to all redirects together', function () {
+	$GLOBALS['__test_config_options']['servcheck_test_max_duration'] = 2;
+
+	$this->servers[] = $server = servcheck_test_server(<<<'PHP'
+		for ($i = 0; $i < 4; $i++) {
+			$client = stream_socket_accept($server, 10);
+			fgets($client);
+			usleep(900000);
+			@fwrite($client, "HTTP/1.1 " . ($i < 3 ? "302 Found\r\nLocation: /$i" : '200 OK') . "\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+			fclose($client);
+		}
+		PHP, []);
+
+	$results = ($this->check)('basic', ['data_url' => 'http://127.0.0.1:' . $server['port'] . '/v1']);
+
+	expect($results['result'])->toBe('error')
+		->and($results['curl_return'])->toBe(CURLE_OPERATION_TIMEDOUT);
+});
+
 it('sends no body after a redirect that changes the request to GET', function () {
 	$this->servers[] = $server = servcheck_test_http_server([[302, 'moved', "Location: /v2\r\n"], [200, 'found']], false, true);
 
@@ -165,7 +193,27 @@ it('stops a download at the size limit and uses what it has', function () {
 
 	expect($results['result'])->toBe('ok')
 		->and($results['curl_return'])->toBe(0)
+		->and($results['truncated'])->toBeTrue()
+		->and($results['error'])->toBe('Some data returned')
 		->and($results['data'])->toContain("\r\n\r\nstart")
 		->and(strlen($results['data']))->toBe(SERVCHECK_MAX_DOWNLOAD)
 		->and(servcheck_test_server_log($server))->toBe(['stopped']);
 });
+
+it('says when a search string can be in the part of a reply that was not read', function (array $strings, bool $truncated, string $result_search, bool $said) {
+	$GLOBALS['__test_cacti_log'] = [];
+
+	$results = servcheck_evaluate_search($strings + ['name' => 'check', 'search' => '', 'search_maint' => '', 'search_failed' => ''], 'found', ['truncated' => $truncated, 'result_search' => 'not tested', 'error' => 'Some data returned']);
+
+	expect($results['result_search'])->toBe($result_search)
+		->and($results['error'])->toBe('Some data returned' . ($said ? ', only the first 10 MB were searched' : ''))
+		->and(count(preg_grep('/first 10 MB of the reply of test check/', $GLOBALS['__test_cacti_log'])))->toBe((int) $said);
+})->with([
+	'search string not found'              => [['search' => 'other'], true, 'not ok', true],
+	'maintenance string not found'         => [['search_maint' => 'other'], true, 'not tested', true],
+	'failure string not found'             => [['search' => 'found', 'search_failed' => 'other'], true, 'ok', true],
+	'search string found'                  => [['search' => 'found'], true, 'ok', false],
+	'maintenance string found'             => [['search' => 'other', 'search_maint' => 'found'], true, 'maint ok', false],
+	'no string set'                        => [[], true, 'not tested', false],
+	'search string not found, whole reply' => [['search' => 'other'], false, 'not ok', false],
+]);

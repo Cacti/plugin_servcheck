@@ -750,7 +750,7 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 			servcheck_debug('Search string success');
 			$results['result_search'] = 'ok';
 
-			return $results;
+			return servcheck_note_unsearched($test, $results, ['search_failed']);
 		}
 
 		servcheck_debug('String not found');
@@ -764,8 +764,28 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 			servcheck_debug('Search maint string success');
 			$results['result_search'] = 'maint ok';
 
-			return $results;
+			return servcheck_note_unsearched($test, $results, ['search_failed']);
 		}
+	}
+
+	return servcheck_note_unsearched($test, $results, ['search_failed', 'search', 'search_maint']);
+}
+
+/**
+ * Says in the result and in the log that a search string was not found in a
+ * response that was longer than the part that was read.
+ *
+ * @param array    $test     The plugin_servcheck_test row.
+ * @param array    $results  The result; 'truncated' is set when a part was not read.
+ * @param string[] $searched The search string fields that were not found.
+ *
+ * @return array The result.
+ */
+function servcheck_note_unsearched(array $test, array $results, array $searched): array {
+	if (!empty($results['truncated']) && implode('', array_intersect_key($test, array_flip($searched))) != '') {
+		$results['error'] .= ', only the first ' . (SERVCHECK_MAX_DOWNLOAD / 1048576) . ' MB were searched';
+
+		cacti_log('WARNING: Only the first ' . (SERVCHECK_MAX_DOWNLOAD / 1048576) . ' MB of the reply of test ' . $test['name'] . ' were searched, a search string was not found there', false, 'SERVCHECK');
 	}
 
 	return $results;
@@ -824,7 +844,8 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
  *
  * @param \CurlHandle $process The prepared request.
  *
- * @return array{string, int} The headers with the body, and the cURL error number, 0 when there was none.
+ * @return array{string, int, bool} The headers with the body, the cURL error number, 0 when there was
+ *                                  none, and whether the response was longer.
  */
 function servcheck_curl_fetch(\CurlHandle $process): array {
 	$data = '';
@@ -838,9 +859,10 @@ function servcheck_curl_fetch(\CurlHandle $process): array {
 
 	curl_exec($process);
 
-	$errno = curl_errno($process);
+	$errno     = curl_errno($process);
+	$truncated = $errno == CURLE_WRITE_ERROR && strlen($data) == SERVCHECK_MAX_DOWNLOAD;
 
-	return [$data, $errno == CURLE_WRITE_ERROR && strlen($data) == SERVCHECK_MAX_DOWNLOAD ? 0 : $errno];
+	return [$data, $truncated ? 0 : $errno, $truncated];
 }
 
 /**

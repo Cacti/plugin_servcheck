@@ -393,7 +393,7 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 
 		servcheck_debug('Executing curl request');
 
-		[$data, , $errno, $redirect] = servcheck_restapi_request($process, $options);
+		[$data, , $errno, $redirect, $results['truncated']] = servcheck_restapi_request($process, $options);
 
 		$data            = str_replace(["'", '\\'], [''], $data);
 		$results['data'] = $data;
@@ -455,9 +455,10 @@ function restapi_try(array $test, bool $reuse_token = true): array {
  * @param \CurlHandle       $process The prepared request.
  * @param array<int, mixed> $options Its options, for the time limit of all requests together.
  *
- * @return array{string, int, int, string} The headers of all responses with the last body, the size of
- *                                         the headers, the cURL error number, and the error text of a
- *                                         redirect that was not followed.
+ * @return array{string, int, int, string, bool} The headers of all responses with the last body, the size of
+ *                                         the headers, the cURL error number, the error text of a
+ *                                         redirect that was not followed, and whether the last
+ *                                         response was longer.
  */
 function servcheck_restapi_request(\CurlHandle $process, array $options): array {
 	$limit    = (float) $options[CURLOPT_TIMEOUT];
@@ -465,7 +466,7 @@ function servcheck_restapi_request(\CurlHandle $process, array $options): array 
 	$headers  = '';
 
 	for ($redirects = 0; ; $redirects++) {
-		[$response, $errno] = servcheck_curl_fetch($process);
+		[$response, $errno, $truncated] = servcheck_curl_fetch($process);
 
 		$size  = curl_getinfo($process, CURLINFO_HEADER_SIZE);
 		$next  = $errno > 0 ? '' : (string) curl_getinfo($process, CURLINFO_REDIRECT_URL);
@@ -479,7 +480,7 @@ function servcheck_restapi_request(\CurlHandle $process, array $options): array 
 		}
 
 		if ($next == '' || $error != '') {
-			return [$headers . $response, strlen($headers) + $size, $errno, $error];
+			return [$headers . $response, strlen($headers) + $size, $errno, $error, $truncated];
 		}
 
 		$headers .= substr($response, 0, $size);

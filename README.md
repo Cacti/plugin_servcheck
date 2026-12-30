@@ -100,7 +100,8 @@ A REST API test follows a redirect only on the same server (same scheme, host an
 same host). A redirect to another server is reported as an error, because the credential must not be sent there. Enter
 the final address as the data URL.
 
-At most 10 MB of a reply are read by the tests that use cURL, and the first 64 KB are stored.
+At most 10 MB of a reply are read by the tests that use cURL, and the first 64 KB are stored. When a search string is
+not found in a longer reply, the result and the log say so.
 
 For all tests, the maintenance search string is looked for when the search string is empty or not found.
 

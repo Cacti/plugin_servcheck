@@ -263,7 +263,8 @@ function curl_try(array $test): array {
 
 	servcheck_debug('Executing curl request');
 
-	[$data, $errno]  = servcheck_curl_fetch($process);
+	[$data, $errno, $results['truncated']] = servcheck_curl_fetch($process);
+
 	$data            = str_replace(["'", '\\'], [''], $data);
 	$results['data'] = $data;
 

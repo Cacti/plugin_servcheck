@@ -83,44 +83,7 @@ function dns_try(array $test): array {
 
 		servcheck_debug('Result is ' . $results['data']);
 
-		// If we have set a failed search string, then ignore the normal searches and only alert on it
-		if ($test['search_failed'] != '') {
-			servcheck_debug('Processing search_failed');
-
-			if (str_contains($results['data'], $test['search_failed'])) {
-				servcheck_debug('Search failed string success');
-				$results['result']        = 'ok';
-				$results['result_search'] = 'failed ok';
-
-				return $results;
-			}
-		}
-
-		servcheck_debug('Processing search');
-
-		if ($test['search'] != '') {
-			if (str_contains($results['data'], $test['search'])) {
-				servcheck_debug('Search string success');
-				$results['result_search'] = 'ok';
-
-				return $results;
-			} else {
-				$results['result_search'] = 'not ok';
-
-				return $results;
-			}
-		}
-
-		if ($test['search_maint'] != '') {
-			servcheck_debug('Processing search maint');
-
-			if (str_contains($results['data'], $test['search_maint'])) {
-				servcheck_debug('Search maint string success');
-				$results['result_search'] = 'maint ok';
-
-				return $results;
-			}
-		}
+		$results = servcheck_evaluate_search($test, $results['data'], $results);
 	}
 
 	return $results;

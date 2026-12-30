@@ -716,8 +716,9 @@ function servcheck_load_credential(array $test, &$cred, &$credential, &$error): 
  * Centralises the pattern evaluation shared by every service-check runner.
  *
  * If a failed-search string is configured it takes precedence; otherwise the
- * expected search string, and finally the maintenance search string, are
- * checked. When none are configured the result array is returned unchanged.
+ * expected search string is checked, and the maintenance search string when
+ * the expected one is not found. When none are configured the result array is
+ * returned unchanged.
  *
  * @param array  $test    The plugin_servcheck_test row holding the search
  *                        strings ('search_failed', 'search', 'search_maint').
@@ -747,12 +748,10 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 			$results['result_search'] = 'ok';
 
 			return $results;
-		} else {
-			servcheck_debug('String not found');
-			$results['result_search'] = 'not ok';
-
-			return $results;
 		}
+
+		servcheck_debug('String not found');
+		$results['result_search'] = 'not ok';
 	}
 
 	if ($test['search_maint'] != '') {
@@ -837,6 +836,22 @@ function servcheck_http_error(int $status, array $test, string $data): string {
 	}
 
 	return $status >= 400 ? 'The requested URL returned error: ' . $status : '';
+}
+
+/**
+ * Describes an HTTP status in a notification mail. A status without a known
+ * description is shown as its number.
+ *
+ * @param int $status The HTTP status of the response.
+ *
+ * @return string The description.
+ *
+ * @global array $httperrors Map of HTTP status codes to their descriptions.
+ */
+function servcheck_http_status_text(int $status): string {
+	global $httperrors;
+
+	return $httperrors[$status] ?? (string) $status;
 }
 
 /**

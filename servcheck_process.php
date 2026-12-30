@@ -761,14 +761,8 @@ function servcheck_run_test(array $test, bool $force): void {
  * @return void Sends (or aggregates) the notification email(s); returns
  *              early without sending when the test has no configured
  *              notification recipients.
- *
- * @global array $httperrors Map of HTTP status codes to their
- *                           descriptions, used in the notification
- *                           message body.
  */
 function plugin_servcheck_send_notification(array $results, array $test, array $last_log): void {
-	global $httperrors;
-
 	$e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 
 	$notify_list    = [];
@@ -848,7 +842,7 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		}
 
 		if (isset($results['options']['http_code']) && $results['options']['http_code'] != 0) {
-			$message[0]['text'] .= '<tr><td>HTTP Code:</td><td>' . $httperrors[$results['options']['http_code']] . '</td></tr>' . PHP_EOL;
+			$message[0]['text'] .= '<tr><td>HTTP Code:</td><td>' . servcheck_http_status_text((int) $results['options']['http_code']) . '</td></tr>' . PHP_EOL;
 		}
 
 		if (isset($results['curl_response'])) {

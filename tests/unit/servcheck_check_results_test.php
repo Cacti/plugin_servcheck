@@ -124,14 +124,14 @@ it('accepts only 401 as an expected error status', function (int $status, string
 	'500 and no search string'   => [500, '', 'error', 'not tested'],
 ]);
 
-it('accepts an error status with the maintenance search string', function (string $type, string $result, string $result_search, string $body) {
+it('accepts an error status with the maintenance search string', function (string $type, string $search, string $result, string $result_search, string $body) {
 	$this->server = servcheck_test_http_server([[503, $body]], $type == 'dns_doh');
 
 	$address = '127.0.0.1:' . $this->server['port'];
 
 	($this->credential)('basic', ['username' => 'user', 'password' => 'secret', 'data_url' => 'http://' . $address . '/v1']);
 
-	$test    = ($this->check)(['type' => $type, 'hostname' => $address, 'dns_query' => '/resolve', 'cred_id' => $type == 'rest_basic' ? 5 : 0, 'requiresauth' => 'on', 'search_maint' => 'planned work']);
+	$test    = ($this->check)(['type' => $type, 'hostname' => $address, 'dns_query' => '/resolve', 'cred_id' => $type == 'rest_basic' ? 5 : 0, 'requiresauth' => 'on', 'search' => $search, 'search_maint' => 'planned work']);
 	$results = match ($type) {
 		'rest_basic' => restapi_try($test),
 		'dns_doh'    => doh_try($test),
@@ -140,10 +140,31 @@ it('accepts an error status with the maintenance search string', function (strin
 
 	expect($results['result'])->toBe($result)
 		->and($results['result_search'])->toBe($result_search);
-})->with(['rest_basic', 'dns_doh', 'web_http'])->with([
+})->with(['rest_basic', 'dns_doh', 'web_http'])->with(['', 'welcome'])->with([
 	'found'     => ['ok', 'maint ok', 'planned work until 6'],
 	'not found' => ['error', 'not tested', 'failure'],
 ]);
+
+it('looks for the maintenance string in a DNS answer without the search string', function (string $maintenance, string $expected) {
+	$this->server = servcheck_test_server(<<<'PHP'
+		$dns = stream_socket_server('udp://' . stream_socket_get_name($server, false), $errno, $errstr, STREAM_SERVER_BIND);
+
+		foreach (['A', 'AAAA'] as $query) {
+			$packet = stream_socket_recvfrom($dns, 512, 0, $client);
+			$answer = $query == 'A' ? "\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04\xc0\0\x02\x07" : '';
+			stream_socket_sendto($dns, "\x12\x34\x81\x80\0\x01\0" . chr($answer == '' ? 0 : 1) . "\0\0\0\0" . substr($packet, 12) . $answer, 0, $client);
+		}
+		PHP, []);
+
+	$results = dns_try(($this->check)(['type' => 'dns_dns', 'hostname' => '127.0.0.1:' . $this->server['port'], 'dns_query' => 'example.com', 'search' => '192.0.2.1', 'search_maint' => $maintenance]));
+
+	expect($results['result'])->toBe('ok')
+		->and($results['result_search'])->toBe($expected);
+})->with([['192.0.2.7', 'maint ok'], ['192.0.2.9', 'not ok']]);
+
+it('describes every HTTP status', function (int $status, string $expected) {
+	expect(servcheck_http_status_text($status))->toBe($expected);
+})->with([[200, 'OK'], [503, 'Service Unavailable'], [429, '429'], [520, '520']]);
 
 describe('OAuth2 token', function () {
 	beforeEach(function () {

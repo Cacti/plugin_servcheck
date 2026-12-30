@@ -96,6 +96,8 @@ use an HTTP or HTTPS test with **Requires Authentication** checked; every other 
 A REST API or DOH response that contains the maintenance search string is not an error, whatever its status. The same
 applies to an HTTP or HTTPS test with **Requires Authentication**.
 
+For all tests, the maintenance search string is looked for when the search string is empty or not found.
+
 Tests are managed under **Management > Service Checker**. The tabs on that page list the tests, CA certificates,
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 

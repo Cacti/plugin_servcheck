@@ -272,6 +272,9 @@ it('evaluates the configured search strings', function (array $test, string $dat
 	'matched search string'           => [['search_failed' => '',     'search' => 'ok', 'search_maint' => ''],      'all ok here',     'ok'],
 	'missing search string'           => [['search_failed' => '',     'search' => 'ok', 'search_maint' => ''],      'nope',            'not ok'],
 	'matched maintenance string'      => [['search_failed' => '',     'search' => '',   'search_maint' => 'maint'], 'in maint window', 'maint ok'],
+	'maintenance, no search string'   => [['search_failed' => '',     'search' => 'ok', 'search_maint' => 'maint'], 'in maint window', 'maint ok'],
+	'search string and maintenance'   => [['search_failed' => '',     'search' => 'ok', 'search_maint' => 'maint'], 'ok after maint',  'ok'],
+	'neither string'                  => [['search_failed' => '',     'search' => 'ok', 'search_maint' => 'maint'], 'nothing here',    'not ok'],
 	'unmatched maintenance string'    => [['search_failed' => '',     'search' => '',   'search_maint' => 'maint'], 'nothing here',    'not tested'],
 	'no search strings configured'    => [['search_failed' => '',     'search' => '',   'search_maint' => ''],      'whatever',        'not tested'],
 ]);

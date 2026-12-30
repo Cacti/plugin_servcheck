@@ -196,7 +196,7 @@ function doh_try(array $test): array {
 
 	servcheck_debug('Executing curl request');
 
-	$data            = servcheck_curl_fetch($process, $errno);
+	[$data, $errno]  = servcheck_curl_fetch($process);
 	$data            = str_replace(["'", '\\'], [''], $data);
 	$results['data'] = $data;
 

@@ -823,11 +823,10 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
  * used, and that is not an error.
  *
  * @param \CurlHandle $process The prepared request.
- * @param int|null    $errno   The cURL error number, 0 when there was none (by reference).
  *
- * @return string The headers and the body.
+ * @return array{string, int} The headers with the body, and the cURL error number, 0 when there was none.
  */
-function servcheck_curl_fetch(\CurlHandle $process, ?int &$errno = null): string {
+function servcheck_curl_fetch(\CurlHandle $process): array {
 	$data = '';
 
 	curl_setopt($process, CURLOPT_WRITEFUNCTION, static function ($process, string $part) use (&$data): int {
@@ -839,9 +838,9 @@ function servcheck_curl_fetch(\CurlHandle $process, ?int &$errno = null): string
 
 	curl_exec($process);
 
-	$errno = strlen($data) == SERVCHECK_MAX_DOWNLOAD && curl_errno($process) == CURLE_WRITE_ERROR ? 0 : curl_errno($process);
+	$errno = curl_errno($process);
 
-	return $data;
+	return [$data, $errno == CURLE_WRITE_ERROR && strlen($data) == SERVCHECK_MAX_DOWNLOAD ? 0 : $errno];
 }
 
 /**

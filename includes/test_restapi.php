@@ -465,10 +465,11 @@ function servcheck_restapi_request(\CurlHandle $process, array $options): array 
 	$headers  = '';
 
 	for ($redirects = 0; ; $redirects++) {
-		$response = servcheck_curl_fetch($process, $errno);
-		$size     = curl_getinfo($process, CURLINFO_HEADER_SIZE);
-		$next     = $errno > 0 ? '' : (string) curl_getinfo($process, CURLINFO_REDIRECT_URL);
-		$error    = '';
+		[$response, $errno] = servcheck_curl_fetch($process);
+
+		$size  = curl_getinfo($process, CURLINFO_HEADER_SIZE);
+		$next  = $errno > 0 ? '' : (string) curl_getinfo($process, CURLINFO_REDIRECT_URL);
+		$error = '';
 
 		if ($next != '' && !servcheck_same_server(curl_getinfo($process, CURLINFO_EFFECTIVE_URL), $next)) {
 			$parts = parse_url($next) ?: [];

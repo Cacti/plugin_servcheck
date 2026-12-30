@@ -127,7 +127,7 @@ describe('restapi_try()', function () {
 		$results = servcheck_test_restapi_check('http://127.0.0.1:' . $port . '/v1/status');
 
 		expect($results['result'])->toBe('error')
-			->and($results['curl_return'])->toBe(CURLE_UNSUPPORTED_PROTOCOL);
+			->and($results['error'])->toBe('Redirect to another server was not followed: ftp://' . $ftp);
 	});
 
 	it('still reads an http URL', function () {

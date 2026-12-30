@@ -775,11 +775,11 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
  * Says in the result and in the log that a search string was not found in a
  * response that was longer than the part that was read.
  *
- * @param array    $test     The plugin_servcheck_test row.
- * @param array    $results  The result; 'truncated' is set when a part was not read.
- * @param string[] $searched The search string fields that were not found.
+ * @param array<string, mixed> $test     The plugin_servcheck_test row.
+ * @param array<string, mixed> $results  The result; 'truncated' is set when a part was not read.
+ * @param string[]             $searched The search string fields that were not found.
  *
- * @return array The result.
+ * @return array<string, mixed> The result.
  */
 function servcheck_note_unsearched(array $test, array $results, array $searched): array {
 	if (!empty($results['truncated']) && implode('', array_intersect_key($test, array_flip($searched))) != '') {

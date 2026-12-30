@@ -455,10 +455,10 @@ function restapi_try(array $test, bool $reuse_token = true): array {
  * @param \CurlHandle       $process The prepared request.
  * @param array<int, mixed> $options Its options, for the time limit of all requests together.
  *
- * @return array{string, int, int, string, bool} The headers of all responses with the last body, the size of
- *                                         the headers, the cURL error number, the error text of a
- *                                         redirect that was not followed, and whether the last
- *                                         response was longer.
+ * @return array{string, int, int, string, bool} The headers of all responses with the last body, the size
+ *                                               of the headers, the cURL error number, the error text of a
+ *                                               redirect that was not followed, and whether the last
+ *                                               response was longer.
  */
 function servcheck_restapi_request(\CurlHandle $process, array $options): array {
 	$limit    = (float) $options[CURLOPT_TIMEOUT];

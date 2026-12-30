@@ -9,6 +9,9 @@
 * issue#195: Report REST API and DNS over HTTPS checks as an error when the server answers with an HTTP status of 400 or higher, not only 404, and HTTP and HTTPS checks with Requires Authentication when the status is an error other than 401, also if the search string is found. After the upgrade, a check whose server answers with such a status changes from Up to Down. For these checks, a response with the maintenance search string stays Up. For a page that is expected to answer 401, use an HTTP or HTTPS check with Requires Authentication
 * issue#195: Send a DNS over HTTPS query to `/resolve` or `/dns-query` instead of a path with two slashes, which some servers refuse
 * issue#195: Use the stored OAuth2 token of a REST API check until it expires instead of logging in for each run, and log in again when the server no longer accepts it
+* issue#195: Report a mail check as an error when the server refuses the connection, STARTTLS, the login or the mailbox, and show the reply of the server, instead of accepting any answer. After the upgrade, a check with a wrong user or password, or whose server answers for example `421` or `554`, changes from Up to Down
+* issue#195: Complete the IMAP login on servers that offer `AUTH=PLAIN` or `AUTH=LOGIN`, use the `LOGIN` command where neither is offered, and use `AUTH PLAIN` on SMTP servers that do not offer `LOGIN`
+* issue#195: Start TLS on POP3 servers with the `STLS` command, so POP3 STARTTLS checks work
 
 --- 1.0.3 ---
 

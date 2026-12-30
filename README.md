@@ -176,8 +176,9 @@ Recommendation for tests with download -  please download only small not binary 
 
 Default Libcurl build doesn't compile all services. You have to compile again for SMB, LDAP, ...
 
-For POP3 and IMAP tests is better insert correct username and password. Without credentials,
-curl can will return incorrect result.
+For POP3 and IMAP tests is better insert correct username and password. Without credentials, the test only
+shows that the server accepts connections. A mail test fails when the server refuses the connection, STARTTLS,
+the login or, for POP3 and IMAP, access to the mailbox; the error holds the server's reply.
 
 SCP is in insecure mode - doesn't check SSH server key!
 

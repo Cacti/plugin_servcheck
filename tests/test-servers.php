@@ -39,13 +39,13 @@ function servcheck_test_server(string $code, array $input): array {
 
 	$start = <<<'PHP'
 		[$script, $logfile, $pem, $input] = $argv;
-		$input  = json_decode(base64_decode($input), true);
+		$input  = unserialize(base64_decode($input), ['allowed_classes' => false]);
 		$log    = static fn ($line) => file_put_contents($logfile, $line . "\n", FILE_APPEND);
 		$server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['ssl' => ['local_cert' => $pem, 'verify_peer' => false]]));
 		echo stream_socket_get_name($server, false), "\n";
 		PHP;
 
-	$process = proc_open([PHP_BINARY, '-r', $start . "\n" . $code, '--', $log, $pem, base64_encode((string) json_encode($input))], [1 => ['pipe', 'w']], $pipes);
+	$process = proc_open([PHP_BINARY, '-r', $start . "\n" . $code, '--', $log, $pem, base64_encode(serialize($input))], [1 => ['pipe', 'w']], $pipes);
 	$address = trim((string) fgets($pipes[1]));
 
 	return ['process' => $process, 'port' => (int) substr($address, strrpos($address, ':') + 1), 'log' => $log, 'pem' => $pem];

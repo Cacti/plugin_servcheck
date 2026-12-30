@@ -96,6 +96,10 @@ use an HTTP or HTTPS test with **Requires Authentication** checked; every other 
 A REST API or DOH response that contains the maintenance search string is not an error, whatever its status. The same
 applies to an HTTP or HTTPS test with **Requires Authentication**.
 
+A REST API test follows a redirect only on the same server (same scheme, host and port, or from http to https on the
+same host). A redirect to another server is reported as an error, because the credential must not be sent there. Enter
+the final address as the data URL.
+
 At most 10 MB of a reply are read by the tests that use cURL, and the first 64 KB are stored.
 
 For all tests, the maintenance search string is looked for when the search string is empty or not found.

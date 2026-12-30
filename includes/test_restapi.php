@@ -74,8 +74,6 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 			CURLOPT_HEADER         => true,
 			CURLOPT_USERAGENT      => $user_agent,
 			CURLOPT_RETURNTRANSFER => true,
-			CURLOPT_FOLLOWLOCATION => true,
-			CURLOPT_MAXREDIRS      => 4,
 			CURLOPT_TIMEOUT        => $test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 3) : read_config_option('servcheck_test_max_duration'),
 			CURLOPT_CAINFO         => $ca_info,
 		] + servcheck_curl_http_protocols();
@@ -225,12 +223,12 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 
 					servcheck_debug('Executing curl request for login: ' . $credential['login_url']);
 
-					$response = curl_exec($process);
+					[$response, $header_size, $errno, $redirect] = servcheck_restapi_request($process, $options);
 
-					if (curl_errno($process) > 0) {
+					if ($errno > 0) {
 						// Get information regarding a specific transfer, cert info too
 						$results['options']     = curl_getinfo($process);
-						$results['curl_return'] = curl_errno($process);
+						$results['curl_return'] = $errno;
 						$results['data']        = (string) $response;
 
 						servcheck_debug('Problem with login: ' . $results['curl_return']);
@@ -240,7 +238,6 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 						return $results;
 					}
 
-					$header_size = curl_getinfo($process, CURLINFO_HEADER_SIZE);
 					$login_info = curl_getinfo($process);
 					$process = null;
 
@@ -277,7 +274,7 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 						$results['result']      = 'error';
 						$results['curl_return'] = 0;
 						$results['data']        = (string) $response;
-						$results['error']       = 'OAuth login returned no token';
+						$results['error']       = $redirect ?: 'OAuth login returned no token';
 
 						return $results;
 					}
@@ -340,12 +337,12 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 
 				servcheck_debug('Executing curl request for login: ' . $credential['login_url']);
 
-				$response = curl_exec($process);
+				[$response, $header_size, $errno, $redirect] = servcheck_restapi_request($process, $options);
 
-				if (curl_errno($process) > 0) {
+				if ($errno > 0) {
 					// Get information regarding a specific transfer, cert info too
 					$results['options']     = curl_getinfo($process);
-					$results['curl_return'] = curl_errno($process);
+					$results['curl_return'] = $errno;
 					$results['data']        =  str_replace(["'", '\\'], [''], (string) $response);
 
 					servcheck_debug('Problem with login: ' . $results['curl_return']);
@@ -355,7 +352,6 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 					return $results;
 				}
 
-				$header_size = curl_getinfo($process, CURLINFO_HEADER_SIZE);
 				$header      = substr((string) $response, 0, $header_size);
 
 				if (preg_match_all('/^Set-Cookie:\s*([^;]*)/mi', $header, $matches)) {
@@ -367,9 +363,9 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 
 					// Get information regarding a specific transfer, cert info too
 					$results['options']     = curl_getinfo($process);
-					$results['curl_return'] = curl_errno($process);
+					$results['curl_return'] = $errno;
 					$results['data']        =  str_replace(["'", '\\'], [''], (string) $response);
-					$results['error']       = 'Login returned no cookie';
+					$results['error']       = $redirect ?: 'Login returned no cookie';
 					$results['result']      = 'error';
 
 					return $results;
@@ -397,13 +393,14 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 
 		servcheck_debug('Executing curl request');
 
-		$data            = curl_exec($process);
-		$data            = str_replace(["'", '\\'], [''], (string) $data);
+		[$data, , $errno, $redirect] = servcheck_restapi_request($process, $options);
+
+		$data            = str_replace(["'", '\\'], [''], $data);
 		$results['data'] = $data;
 
 		// Get information regarding a specific transfer, cert info too
 		$results['options'] = curl_getinfo($process);
-		$results['curl_return'] = curl_errno($process);
+		$results['curl_return'] = $errno;
 
 		servcheck_debug('cURL error: ' . $results['curl_return']);
 
@@ -416,7 +413,7 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 			return $results;
 		}
 
-		$http_error = servcheck_http_error($results['options']['http_code'], $test, $data);
+		$http_error = $redirect ?: servcheck_http_error($results['options']['http_code'], $test, $data);
 
 		// the server can end a stored token early, so log in again once
 		if ($token_reused && $http_error != '') {
@@ -446,6 +443,55 @@ function restapi_try(array $test, bool $reuse_token = true): array {
 	} finally {
 		if ($cookie_file !== null && $cookie_file !== false && file_exists($cookie_file)) {
 			unlink($cookie_file);
+		}
+	}
+}
+
+/**
+ * Runs a REST API request and follows its redirects, at most four, as long
+ * as they stay on the same server. The request carries a credential in a
+ * header, a cookie or the body, which another server must not get.
+ *
+ * @param \CurlHandle       $process The prepared request.
+ * @param array<int, mixed> $options Its options, for the time limit of all requests together.
+ *
+ * @return array{string, int, int, string} The headers of all responses with the last body, the size of
+ *                                         the headers, the cURL error number, and the error text of a
+ *                                         redirect that was not followed.
+ */
+function servcheck_restapi_request(\CurlHandle $process, array $options): array {
+	$limit    = (float) $options[CURLOPT_TIMEOUT];
+	$deadline = microtime(true) + $limit;
+	$headers  = '';
+
+	for ($redirects = 0; ; $redirects++) {
+		$response = servcheck_curl_fetch($process, $errno);
+		$size     = curl_getinfo($process, CURLINFO_HEADER_SIZE);
+		$next     = $errno > 0 ? '' : (string) curl_getinfo($process, CURLINFO_REDIRECT_URL);
+		$error    = '';
+
+		if ($next != '' && !servcheck_same_server(curl_getinfo($process, CURLINFO_EFFECTIVE_URL), $next)) {
+			$parts = parse_url($next) ?: [];
+			$error = 'Redirect to another server was not followed: ' . ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+		} elseif ($next != '' && $redirects == 4) {
+			$error = 'Too many redirects';
+		}
+
+		if ($next == '' || $error != '') {
+			return [$headers . $response, strlen($headers) + $size, $errno, $error];
+		}
+
+		$headers .= substr($response, 0, $size);
+
+		curl_setopt($process, CURLOPT_URL, $next);
+
+		if ($limit > 0) {
+			curl_setopt($process, CURLOPT_TIMEOUT_MS, max(1, (int) (($deadline - microtime(true)) * 1000)));
+		}
+
+		// as cURL does it: only 307 and 308 repeat a POST request
+		if (in_array(curl_getinfo($process, CURLINFO_RESPONSE_CODE), [301, 302, 303], true)) {
+			curl_setopt($process, CURLOPT_HTTPGET, true);
 		}
 	}
 }

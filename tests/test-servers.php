@@ -67,11 +67,13 @@ function servcheck_test_server_log(array $server): array {
 
 /**
  * Starts an HTTP server that gives one answer to each request, in order, and
- * records each request line. Each answer is a status and a body.
+ * records each request line with its credentials, and its body if $bodies is
+ * set. Each answer is a status, a body and more header lines.
  */
-function servcheck_test_http_server(array $answers, bool $tls = false): array {
+function servcheck_test_http_server(array $answers, bool $tls = false, bool $bodies = false): array {
 	return servcheck_test_server(<<<'PHP'
-		foreach ($input['answers'] as [$status, $body]) {
+		foreach ($input['answers'] as $answer) {
+			[$status, $body, $headers] = $answer + [2 => ''];
 			$client = stream_socket_accept($server, 10);
 
 			if ($input['tls'] && !@stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_SERVER)) {
@@ -81,15 +83,23 @@ function servcheck_test_http_server(array $answers, bool $tls = false): array {
 			$log(trim(fgets($client)));
 
 			while (trim((string) ($line = fgets($client))) !== '') {
-				if (stripos($line, 'Authorization:') === 0) {
+				if (preg_match('/^(Authorization|X-Key|Cookie):/i', $line)) {
 					$log(trim($line));
+				} elseif (preg_match('/^Content-Length: (\d+)/i', $line, $match)) {
+					$length = (int) $match[1];
 				}
 			}
 
-			fwrite($client, "HTTP/1.1 $status Status\r\nContent-Length: " . strlen($body) . "\r\nConnection: close\r\n\r\n$body");
+			if ($input['bodies'] && !empty($length)) {
+				$log(fread($client, $length));
+			}
+
+			$length = 0;
+
+			fwrite($client, "HTTP/1.1 $status Status\r\n$headers" . 'Content-Length: ' . strlen($body) . "\r\nConnection: close\r\n\r\n$body");
 			fclose($client);
 		}
-		PHP, ['answers' => $answers, 'tls' => $tls]);
+		PHP, ['answers' => $answers, 'tls' => $tls, 'bodies' => $bodies]);
 }
 
 /**

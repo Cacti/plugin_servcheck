@@ -845,6 +845,26 @@ function servcheck_curl_fetch(\CurlHandle $process, ?int &$errno = null): string
 }
 
 /**
+ * Whether a redirect stays on the server that a credential is meant for: the
+ * same scheme, host and port, or from http to https on the same host.
+ *
+ * @param string $from The address of the request.
+ * @param string $to   The address of the redirect.
+ *
+ * @return bool
+ */
+function servcheck_same_server(string $from, string $to): bool {
+	[$from, $to] = array_map(static function (string $url): array {
+		$parts  = parse_url($url) ?: [];
+		$scheme = strtolower($parts['scheme'] ?? '');
+
+		return [strtolower($parts['host'] ?? ''), $scheme, $parts['port'] ?? ($scheme == 'https' ? 443 : 80)];
+	}, [$from, $to]);
+
+	return $from[0] != '' && ($from === $to || ($from[0] === $to[0] && $from[1] == 'http' && $to[1] == 'https'));
+}
+
+/**
  * Names the error an HTTP status stands for. Used by the HTTP based
  * service-check runners, so that each one treats the same statuses as errors.
  * A maintenance page often has status 503, so a response with the

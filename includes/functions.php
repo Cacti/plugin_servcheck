@@ -816,6 +816,30 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
 }
 
 /**
+ * Names the error an HTTP status stands for. Used by the HTTP based
+ * service-check runners, so that each one treats the same statuses as errors.
+ * A maintenance page often has status 503, so a response with the
+ * maintenance search string is not an error.
+ *
+ * @param int                  $status The HTTP status of the last response.
+ * @param array<string, mixed> $test   The plugin_servcheck_test row, for its search strings.
+ * @param string               $data   The response.
+ *
+ * @return string The error, or an empty string when there is none.
+ */
+function servcheck_http_error(int $status, array $test, string $data): string {
+	if ($status >= 400 && servcheck_evaluate_search($test, $data, ['result_search' => ''])['result_search'] == 'maint ok') {
+		return '';
+	}
+
+	if ($status == 404) {
+		return '404 - Not found';
+	}
+
+	return $status >= 400 ? 'The requested URL returned error: ' . $status : '';
+}
+
+/**
  * Checks that a URL is an http or https URL, as the REST API credential's
  * login and data URLs must be.
  *

@@ -91,6 +91,11 @@ SSH_COMMAND runs a remote command. SSH_SFTP lists a remote directory. Both use t
 REST API (Basic, API key, OAuth2/Bearer token and Cookie based authentication) - send the request with the selected
 authentication and return the response
 
+An HTTP status of 400 or higher is an error for HTTP, HTTPS, REST API and DOH tests. For a page that must answer 401,
+use an HTTP or HTTPS test with **Requires Authentication** checked; every other error status is still an error there.
+A REST API or DOH response that contains the maintenance search string is not an error, whatever its status. The same
+applies to an HTTP or HTTPS test with **Requires Authentication**.
+
 Tests are managed under **Management > Service Checker**. The tabs on that page list the tests, CA certificates,
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 

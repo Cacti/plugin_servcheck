@@ -298,10 +298,12 @@ function curl_try(array $test): array {
 	}
 
 	if ($test['type'] == 'web_http' || $test['type'] == 'web_https') {
-		// not found?
-		if ($results['options']['http_code'] == 404) {
+		$http_error = servcheck_http_error($results['options']['http_code'], $test, $data);
+
+		// 401 is the expected answer of a site that requires authentication
+		if ($http_error != '' && ($test['requiresauth'] == '' || $results['options']['http_code'] != 401)) {
 			$results['result'] = 'error';
-			$results['error']  = '404 - Not found';
+			$results['error']  = $http_error;
 
 			return $results;
 		}

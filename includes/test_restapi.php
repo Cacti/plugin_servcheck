@@ -30,8 +30,10 @@
  * search patterns. Called from servcheck_run_test() for tests of a REST
  * API-based type.
  *
- * @param array $test The plugin_servcheck_test row describing the check
- *                    to run.
+ * @param array $test        The plugin_servcheck_test row describing the
+ *                           check to run.
+ * @param bool  $reuse_token False to log in for a new OAuth2 token even if
+ *                           the stored one has not expired.
  *
  * @return array The check result: 'result' ('ok'/'error'), 'curl'
  *               (true), 'time', 'error', 'result_search', 'start', and
@@ -47,7 +49,7 @@
  * @global array  $service_types Valid service/test type keys (declared
  *                               but not directly used here).
  */
-function restapi_try(array $test): array {
+function restapi_try(array $test, bool $reuse_token = true): array {
 	global $user_agent, $config, $ca_info, $service_types;
 
 	$cert_info    = [];
@@ -64,6 +66,8 @@ function restapi_try(array $test): array {
 
 	$process = null;
 	$cookie_file = null;
+
+	$token_reused = false;
 
 	try {
 		$options = [
@@ -186,7 +190,7 @@ function restapi_try(array $test): array {
 
 				break;
 			case 'oauth2':
-				if (($cred['cred_validity'] ?? 0) < time()) {
+				if (!$reuse_token || ($credential['cred_validity'] ?? 0) < time()) {
 					servcheck_debug('No valid token, generating new request');
 
 					$cred_data = (string) json_encode([
@@ -279,7 +283,8 @@ function restapi_try(array $test): array {
 					}
 				} else {
 					servcheck_debug('Using existing token');
-					$newcred = $credential;
+					$newcred      = $credential;
+					$token_reused = true;
 				}
 
 				$http_headers                = [];
@@ -411,10 +416,18 @@ function restapi_try(array $test): array {
 			return $results;
 		}
 
-		// not found?
-		if ($results['options']['http_code'] == 404) {
+		$http_error = servcheck_http_error($results['options']['http_code'], $test, $data);
+
+		// the server can end a stored token early, so log in again once
+		if ($token_reused && $http_error != '') {
+			servcheck_debug('Stored token was not accepted, generating new request');
+
+			return ['start' => $results['start']] + restapi_try($test, false);
+		}
+
+		if ($http_error != '') {
 			$results['result'] = 'error';
-			$results['error']  = '404 - Not found';
+			$results['error']  = $http_error;
 
 			return $results;
 		}

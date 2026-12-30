@@ -182,7 +182,7 @@ function doh_try(array $test): array {
 		$test['hostname'] .= ':' . $service_types_ports[$test['type']];
 	}
 
-	$url = 'https://' . $test['hostname'] . '/' . $test['dns_query'];
+	$url = 'https://' . $test['hostname'] . '/' . ltrim($test['dns_query'], '/');
 
 	servcheck_debug('Final url is ' . $url);
 
@@ -259,14 +259,13 @@ function doh_try(array $test): array {
 		return $results;
 	}
 
-	if ($test['type'] == 'web_http' || $test['type'] == 'web_https') {
-		// not found?
-		if ($results['options']['http_code'] == 404) {
-			$results['result'] = 'error';
-			$results['error']  = '404 - Not found';
+	$http_error = servcheck_http_error($results['options']['http_code'], $test, $data);
 
-			return $results;
-		}
+	if ($http_error != '') {
+		$results['result'] = 'error';
+		$results['error']  = $http_error;
+
+		return $results;
 	}
 
 	if (empty($results['data'])) {

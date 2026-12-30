@@ -6,6 +6,9 @@
 * issue#193: Store the certificate expiry date and the date of the last expiry notification correctly when Cacti's date display format is not `Y-m-d`, so the expiry mail is sent once for each interval instead of on every poller run, and the log history and dashboard show the expiry date
 * issue#193: Send a certificate expiry mail only when the check has read a certificate, read the certificate of REST API checks over HTTPS, and keep the certificate expiration option only for test types that use TLS
 * issue#193: Count only slow runs in a row for the long duration alert; a run with a normal duration now resets the count
+* issue#195: Report REST API and DNS over HTTPS checks as an error when the server answers with an HTTP status of 400 or higher, not only 404, and HTTP and HTTPS checks with Requires Authentication when the status is an error other than 401, also if the search string is found. After the upgrade, a check whose server answers with such a status changes from Up to Down. For these checks, a response with the maintenance search string stays Up. For a page that is expected to answer 401, use an HTTP or HTTPS check with Requires Authentication
+* issue#195: Send a DNS over HTTPS query to `/resolve` or `/dns-query` instead of a path with two slashes, which some servers refuse
+* issue#195: Use the stored OAuth2 token of a REST API check until it expires instead of logging in for each run, and log in again when the server no longer accepts it
 
 --- 1.0.3 ---
 

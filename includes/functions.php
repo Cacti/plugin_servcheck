@@ -36,6 +36,9 @@ if (!defined('SERVCHECK_CIPHER_GCM')) {
 	define('SERVCHECK_UPGRADE_LEVEL', '1');
 }
 
+// the largest response of a cURL check in bytes
+const SERVCHECK_MAX_DOWNLOAD = 10485760;
+
 /**
  * Renders this plugin's shared tab bar (service checks, REST API,
  * credentials, proxies, CAs, etc.), adding a 'Log History' or 'Graphs'
@@ -812,6 +815,33 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
 		CURLOPT_TIMEOUT        => $test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 2) : read_config_option('servcheck_test_max_duration'),
 		CURLOPT_CAINFO         => $ca_info,
 	];
+}
+
+/**
+ * Runs a cURL request and returns the response. A response that is larger
+ * than SERVCHECK_MAX_DOWNLOAD is stopped there; the part received so far is
+ * used, and that is not an error.
+ *
+ * @param \CurlHandle $process The prepared request.
+ * @param int|null    $errno   The cURL error number, 0 when there was none (by reference).
+ *
+ * @return string The headers and the body.
+ */
+function servcheck_curl_fetch(\CurlHandle $process, ?int &$errno = null): string {
+	$data = '';
+
+	curl_setopt($process, CURLOPT_WRITEFUNCTION, static function ($process, string $part) use (&$data): int {
+		$part  = substr($part, 0, SERVCHECK_MAX_DOWNLOAD - strlen($data));
+		$data .= $part;
+
+		return strlen($part); // less than received ends the transfer
+	});
+
+	curl_exec($process);
+
+	$errno = strlen($data) == SERVCHECK_MAX_DOWNLOAD && curl_errno($process) == CURLE_WRITE_ERROR ? 0 : curl_errno($process);
+
+	return $data;
 }
 
 /**

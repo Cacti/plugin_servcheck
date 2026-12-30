@@ -96,6 +96,8 @@ use an HTTP or HTTPS test with **Requires Authentication** checked; every other 
 A REST API or DOH response that contains the maintenance search string is not an error, whatever its status. The same
 applies to an HTTP or HTTPS test with **Requires Authentication**.
 
+At most 10 MB of a reply are read by the tests that use cURL, and the first 64 KB are stored.
+
 For all tests, the maintenance search string is looked for when the search string is empty or not found.
 
 Tests are managed under **Management > Service Checker**. The tabs on that page list the tests, CA certificates,

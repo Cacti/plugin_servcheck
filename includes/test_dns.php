@@ -196,14 +196,14 @@ function doh_try(array $test): array {
 
 	servcheck_debug('Executing curl request');
 
-	$data            = curl_exec($process);
-	$data            = str_replace(["'", '\\'], [''], (string) $data);
+	$data            = servcheck_curl_fetch($process, $errno);
+	$data            = str_replace(["'", '\\'], [''], $data);
 	$results['data'] = $data;
 
 	// Get information regarding a specific transfer, cert info too
 	$results['options'] = curl_getinfo($process);
 
-	$results['curl_return'] = curl_errno($process);
+	$results['curl_return'] = $errno;
 	$connection_error       = curl_error($process);
 
 	servcheck_debug('cURL error: ' . $results['curl_return']);

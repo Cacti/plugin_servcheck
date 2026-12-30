@@ -197,6 +197,12 @@ describe('certificate dates', function () {
 			->and($state['log'][0]['cert_expire'])->toBe(date('Y-m-d H:i:s', $expires));
 	});
 
+	it('sends the expiry mail from the configured number of days on', function (int $days, int $mails) {
+		($this->start)(['certexpirenotify' => 'on']);
+
+		expect(($this->run)(['cert_valid_to' => time() + $days * 86400 + 3600])['mails'])->toHaveCount($mails);
+	})->with([[30, 1], [31, 0]]);
+
 	it('sends no expiry mail when no certificate was read', function () {
 		($this->start)(['certexpirenotify' => 'on']);
 
@@ -250,6 +256,15 @@ describe('long duration', function () {
 		($this->start)(['duration_trigger' => 5, 'duration_count' => 3]);
 
 		expect(($this->durations)([9, 0, 9, 9, 0, 9]))->toBe([[1, 0, 1, 2, 0, 1], []]);
+	});
+
+	it('takes a duration equal to the limit as normal', function () {
+		// so large that the time between two clock reads is lost in rounding
+		$limit = 1e22;
+
+		($this->start)(['duration_trigger' => $limit, 'duration_count' => 1]);
+
+		expect(($this->durations)([$limit, $limit]))->toBe([[0, 0], []]);
 	});
 
 	it('sends one mail when the limit is reached and one after it', function () {

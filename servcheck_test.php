@@ -492,6 +492,8 @@ function servcheck_data_edit(): void {
 
 		if (!is_array($data)) {
 			$data = [];
+		} else {
+			$servcheck_test_fields['checkcert']['default'] = '';
 		}
 
 		$header_label = __('Test [edit: %s]', html_escape($data['name'] ?? ''), 'servcheck');

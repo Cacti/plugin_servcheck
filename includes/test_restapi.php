@@ -111,6 +111,10 @@ function restapi_try(array $test): array {
 			$options[CURLOPT_SSL_VERIFYHOST] = 2;
 		}
 
+		if ($test['certexpirenotify'] != '') {
+			$options[CURLOPT_CERTINFO] = true;
+		}
+
 		$url = $credential['data_url'];
 
 		servcheck_debug('Using Rest API method ' . $service_types[$test['type']]);

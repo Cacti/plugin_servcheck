@@ -384,7 +384,7 @@ function form_save(): void {
 			$save['checkcert'] = '';
 		}
 
-		if (isset_request_var('certexpirenotify')) {
+		if (isset_request_var('certexpirenotify') && servcheck_uses_tls($save['type'] ?? '')) {
 			$save['certexpirenotify'] = 'on';
 		} else {
 			$save['certexpirenotify'] = '';

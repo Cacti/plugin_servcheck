@@ -2,10 +2,6 @@
 
 --- develop ---
 
-* issue#191: Keep the Intropage, dashboard and transport tests independent of Pest execution order
-* issue#193: Store the certificate expiry date and the date of the last expiry notification correctly when Cacti's date display format is not `Y-m-d`, so the expiry mail is sent once for each interval instead of on every poller run, and the log history and dashboard show the expiry date
-* issue#193: Send a certificate expiry mail only when the check has read a certificate, read the certificate of REST API checks over HTTPS, and keep the certificate expiration option only for test types that use TLS
-* issue#193: Count only slow runs in a row for the long duration alert; a run with a normal duration now resets the count
 * issue#195: Report REST API and DNS over HTTPS checks as an error when the server answers with an HTTP status of 400 or higher, not only 404, and HTTP and HTTPS checks with Requires Authentication when the status is an error other than 401, also if the search string is found. After the upgrade, a check whose server answers with such a status changes from Up to Down. For these checks, a response with the maintenance search string stays Up. For a page that is expected to answer 401, use an HTTP or HTTPS check with Requires Authentication
 * issue#195: Look for the maintenance search string also when a search string is set and not found, as the form says, instead of sending a search alert
 * issue#195: Show the number of an HTTP status without a description, for example `429` or `520`, in the notification mail instead of an empty HTTP Code and a PHP warning in the log
@@ -17,6 +13,10 @@
 * issue#195: Report a mail check as an error when the server closes the connection in the middle of a reply
 * issue#195: Complete the IMAP login on servers that offer `AUTH=PLAIN` or `AUTH=LOGIN`, use the `LOGIN` command where neither is offered, and use `AUTH PLAIN` on SMTP servers that do not offer `LOGIN`
 * issue#195: Start TLS on POP3 servers with the `STLS` command, so POP3 STARTTLS checks work
+* issue#191: Keep the Intropage, dashboard and transport tests independent of Pest execution order
+* issue#193: Store the certificate expiry date and the date of the last expiry notification correctly when Cacti's date display format is not `Y-m-d`, so the expiry mail is sent once for each interval instead of on every poller run, and the log history and dashboard show the expiry date
+* issue#193: Send a certificate expiry mail only when the check has read a certificate, read the certificate of REST API checks over HTTPS, and keep the certificate expiration option only for test types that use TLS
+* issue#193: Count only slow runs in a row for the long duration alert; a run with a normal duration now resets the count
 
 --- 1.0.3 ---
 

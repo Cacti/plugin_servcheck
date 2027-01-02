@@ -440,7 +440,8 @@ function servcheck_run_test(array $test, bool $force): void {
 	}
 
 	$results['time']     = time();
-	$test['expiry_date'] = null;
+	$test['expiry_date'] = null;                  // for mails and the command, in the configured date format
+	$save_exp            = '0000-00-00 00:00:00'; // for the log
 
 	if ($results['result'] == 'ok' && $test['certexpirenotify']) {
 		if (isset($results['options']['certinfo'][0])) { // curl
@@ -461,10 +462,12 @@ function servcheck_run_test(array $test, bool $force): void {
 			$exp                 = $dt->getTimestamp();
 			$test['days_left']   = floor(($exp - time()) / 86400);
 			$test['expiry_date'] = date(date_time_format(), $exp);
+			$save_exp            = date('Y-m-d H:i:s', $exp);
 		} elseif (isset($results['cert_valid_to'])) {
 			// only for log
 			$test['days_left']   = floor(($results['cert_valid_to'] - time()) / 86400);
 			$test['expiry_date'] = date(date_time_format(), $results['cert_valid_to']);
+			$save_exp            = date('Y-m-d H:i:s', $results['cert_valid_to']);
 		}
 	}
 
@@ -534,8 +537,8 @@ function servcheck_run_test(array $test, bool $force): void {
 		}
 	}
 
-	// check certificate expiry
-	if ($test['certexpirenotify'] && $cert_expiry_days > 0 && $test['days_left'] <= $cert_expiry_days && $results['result'] == 'ok') {
+	// check certificate expiry, only when an expiry date was read
+	if (isset($test['expiry_date']) && $cert_expiry_days > 0 && $test['days_left'] <= $cert_expiry_days && $results['result'] == 'ok') {
 		// notify once per $cert_expiry_interval_days
 		if ($test['days_left'] > 5) {
 			$cert_expiry_interval_days = (int) read_config_option('servcheck_certificate_expiry_email_interval');
@@ -580,7 +583,9 @@ function servcheck_run_test(array $test, bool $force): void {
 	if ($test['duration_trigger'] > 0 && $test['duration_count'] > 0 && $results['result'] == 'ok') {
 		$test['durs'] = [];
 
-		if ($results['duration'] > $test['duration_trigger']) {
+		$slow = $results['duration'] > $test['duration_trigger'];
+
+		if ($slow) {
 			$test['triggered_duration']++;
 		}
 
@@ -598,23 +603,27 @@ function servcheck_run_test(array $test, bool $force): void {
 			}
 		}
 
-		if ($test['triggered_duration'] == $test['duration_count']) {
+		if ($slow && $test['triggered_duration'] == $test['duration_count']) {
 			servcheck_debug('Long duration detected, sending notification');
 
 			$test['notify_duration'] = true;
 			$test['duration_state']  = 'ko';
 			$test['triggered_duration']++;
-		} elseif ($test['triggered_duration'] > $test['duration_count']) {
+		} elseif ($slow && $test['triggered_duration'] > $test['duration_count']) {
 			servcheck_debug('Long duration issue continue');
 
 			$test['triggered_duration']++;
 		}
 
-		if ($results['duration'] < $test['duration_trigger'] && $test['triggered_duration'] >= $test['duration_count']) {
-			servcheck_debug('Normal duration detected, sending notification');
+		if (!$slow) {
+			if ($test['triggered_duration'] >= $test['duration_count']) {
+				servcheck_debug('Normal duration detected, sending notification');
 
-			$test['notify_duration']    = true;
-			$test['duration_state']     = 'ok';
+				$test['notify_duration'] = true;
+				$test['duration_state']  = 'ok';
+			}
+
+			// only slow runs in a row count
 			$test['triggered_duration'] = 0;
 		}
 	}
@@ -683,12 +692,6 @@ function servcheck_run_test(array $test, bool $force): void {
 		$curl = 'N/A';
 	}
 
-	if (!isset($test['expiry_date'])) {
-		$save_exp = '0000-00-00 00:00:00';
-	} else {
-		$save_exp = $test['expiry_date'];
-	}
-
 	$results['data'] ??= '';
 
 	db_execute_prepared('INSERT INTO plugin_servcheck_log
@@ -705,7 +708,7 @@ function servcheck_run_test(array $test, bool $force): void {
 	);
 
 	if ($test['new_notify_expire']) {
-		$exp_notify = date(date_time_format());
+		$exp_notify = date('Y-m-d H:i:s');
 	} else {
 		$exp_notify = db_fetch_cell_prepared('SELECT last_exp_notify
 			FROM plugin_servcheck_test
@@ -836,11 +839,11 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		$message[0]['text'] .= '<tr><td>Duration:</td><td>' . $results['duration'] . '</td></tr>' . PHP_EOL;
 		$message[0]['text'] .= '<tr><td>Error/Reason:</td><td> ' . $e($results['error']) . '</td></tr>' . PHP_EOL;
 
-		if ($test['certexpirenotify'] && $results['result'] == 'ok') {
+		if (isset($test['expiry_date'])) {
 			if ($test['days_left'] < 0) {
-				$message[0]['text'] .= '<tr><td>Certificate expired:</td><td>' . abs($test['days_left']) . ' days ago (' . (isset($test['expiry_date']) ? $test['expiry_date'] . ' ' . $local_tz : 'Invalid Expiry Date') . ')</td></tr>' . PHP_EOL;
+				$message[0]['text'] .= '<tr><td>Certificate expired:</td><td>' . abs($test['days_left']) . ' days ago (' . $test['expiry_date'] . ' ' . $local_tz . ')</td></tr>' . PHP_EOL;
 			} else {
-				$message[0]['text'] .= '<tr><td>Certificate expires in:</td><td>' . $test['days_left'] . ' days (' . (isset($test['expiry_date']) ? $test['expiry_date'] . ' ' . $local_tz : 'Invalid Expiry Date') . ')</td></tr>' . PHP_EOL;
+				$message[0]['text'] .= '<tr><td>Certificate expires in:</td><td>' . $test['days_left'] . ' days (' . $test['expiry_date'] . ' ' . $local_tz . ')</td></tr>' . PHP_EOL;
 			}
 		}
 
@@ -926,9 +929,9 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 
 		if ($test['certexpirenotify']) {
 			if ($test['days_left'] < 0) {
-				$message[3]['text'] .= '<tr><td>Certificate expired:</td><td>' . abs($test['days_left']) . ' days ago (' . (isset($test['expiry_date']) ? $test['expiry_date'] . ' ' . $local_tz : 'Invalid Expiry Date') . ')</td></tr>' . PHP_EOL;
+				$message[3]['text'] .= '<tr><td>Certificate expired:</td><td>' . abs($test['days_left']) . ' days ago (' . $test['expiry_date'] . ' ' . $local_tz . ')</td></tr>' . PHP_EOL;
 			} else {
-				$message[3]['text'] .= '<tr><td>Certificate expires in:</td><td>' . $test['days_left'] . ' days (' . (isset($test['expiry_date']) ? $test['expiry_date'] . ' ' . $local_tz : 'Invalid Expiry Date') . ')</td></tr>' . PHP_EOL;
+				$message[3]['text'] .= '<tr><td>Certificate expires in:</td><td>' . $test['days_left'] . ' days (' . $test['expiry_date'] . ' ' . $local_tz . ')</td></tr>' . PHP_EOL;
 			}
 		}
 

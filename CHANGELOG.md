@@ -6,6 +6,7 @@
 * issue#193: Store the certificate expiry date and the date of the last expiry notification correctly when Cacti's date display format is not `Y-m-d`, so the expiry mail is sent once for each interval instead of on every poller run, and the log history and dashboard show the expiry date
 * issue#193: Send a certificate expiry mail only when the check has read a certificate, read the certificate of REST API checks over HTTPS, and keep the certificate expiration option only for test types that use TLS
 * issue#193: Count only slow runs in a row for the long duration alert; a run with a normal duration now resets the count
+* issue#198: Show the stored Check Certificate, Enable test, Enable run script and Email notification values when editing a service test on Cacti 1.2.x, instead of turning them back on, and turn Check Certificate on when a test changes from a type without TLS to one that uses it
 
 --- 1.0.3 ---
 

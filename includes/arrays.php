@@ -378,6 +378,7 @@ $servcheck_test_fields = [
 		'friendly_name' => __('Enable test', 'servcheck'),
 		'description'   => __('Uncheck this box to disable this test from being checked.', 'servcheck'),
 		'value'         => '|arg1:enabled|',
+		'form_id'       => '|arg1:id|',
 		'default'       => 'on',
 	],
 	'run_script' => [
@@ -385,6 +386,7 @@ $servcheck_test_fields = [
 		'friendly_name' => __('Enable run script for this test', 'servcheck'),
 		'description'   => __('If the global Command Execution function is enabled, you can set here whether the script should be run for this test or not.', 'servcheck'),
 		'value'         => '|arg1:run_script|',
+		'form_id'       => '|arg1:id|',
 		'default'       => 'on',
 	],
 	'poller_id' => [
@@ -512,6 +514,7 @@ $servcheck_test_fields = [
 		'friendly_name' => __('Check Certificate', 'servcheck'),
 		'description'   => __('If using SSL, check this box if you want to validate the certificate. Default on, turn off if the site uses a self-signed certificate.', 'servcheck'),
 		'value'         => '|arg1:checkcert|',
+		'form_id'       => '|arg1:id|',
 		'default'       => 'on',
 	],
 	'certexpirenotify' => [
@@ -597,6 +600,7 @@ $servcheck_test_fields = [
 		'friendly_name' => __('Email notification', 'servcheck'),
 		'description'   => __('If enabled email notification about state, duration and search result will be send', 'servcheck'),
 		'value'         => '|arg1:notify|',
+		'form_id'       => '|arg1:id|',
 		'default'       => 'on',
 	],
 	'notify_format' => [

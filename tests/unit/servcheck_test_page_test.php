@@ -38,3 +38,59 @@ it('saves the certificate options only for test types that use TLS', function (s
 	['web_http', ''],
 	['mail_smtp', ''],
 ]);
+
+it('opens a stored test with its own checkbox values, and a new test with the defaults', function (array $request, array $row, string $checked) {
+	$page = servcheck_test_page('servcheck_test.php', ['action' => 'edit'] + $request, '$row = ' . var_export($row, true) . ";\n" . <<<'PHP'
+		$GLOBALS['stored_row'] = $row;
+
+		function db_fetch_row_prepared($sql, $params = []) {
+			return $GLOBALS['stored_row'];
+		}
+
+		function api_plugin_installed($plugin) {
+			return false;
+		}
+
+		function form_hidden_box($name, $value, $default) {
+		}
+
+		function form_save_button($url) {
+		}
+
+		function plugin_servcheck_csp_nonce() {
+			return '';
+		}
+
+		function isempty_request_var($name) {
+			return empty($_REQUEST[$name]);
+		}
+
+		function inject_form_variables(&$fields, $data) {
+			foreach ($fields as $name => $field) {
+				foreach (['value', 'form_id'] as $key) {
+					if (isset($field[$key])) {
+						$fields[$name][$key] = preg_replace_callback('/\|arg1:([a-z_]+)\|/', static fn ($match) => (string) ($data[$match[1]] ?? ''), $field[$key]);
+					}
+				}
+			}
+
+			return $fields;
+		}
+
+		// form_checkbox() of Cacti 1.2.x uses the default for an empty value unless the field has a form_id
+		function draw_edit_form($form) {
+			foreach ($form['fields'] as $name => $field) {
+				if ($field['method'] == 'checkbox' && $field['default'] == 'on') {
+					$GLOBALS['report'][$name] = empty($field['form_id']) && empty($field['value']) ? $field['default'] : $field['value'];
+				}
+			}
+		}
+		PHP);
+
+	expect($page['output'])->not->toContain('Fatal error')->toContain('function setTest()');
+	expect($page['report'])->toBe(['enabled' => $checked, 'run_script' => $checked, 'checkcert' => $checked, 'notify' => $checked]);
+})->with([
+	'stored off' => [['id' => '7'], ['id' => '7', 'name' => 'check', 'type' => 'web_https', 'enabled' => '', 'run_script' => '', 'checkcert' => '', 'notify' => ''], ''],
+	'stored on'  => [['id' => '7'], ['id' => '7', 'name' => 'check', 'type' => 'web_https', 'enabled' => 'on', 'run_script' => 'on', 'checkcert' => 'on', 'notify' => 'on'], 'on'],
+	'new'        => [[], [], 'on'],
+]);

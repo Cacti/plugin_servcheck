@@ -492,8 +492,6 @@ function servcheck_data_edit(): void {
 
 		if (!is_array($data)) {
 			$data = [];
-		} else {
-			$servcheck_test_fields['checkcert']['default'] = '';
 		}
 
 		$header_label = __('Test [edit: %s]', html_escape($data['name'] ?? ''), 'servcheck');
@@ -527,6 +525,8 @@ function servcheck_data_edit(): void {
 	?>
 	<script type='text/javascript' <?php print plugin_servcheck_csp_nonce(); ?>>
 
+	var servcheck_tls_types = <?php print json_encode(array_values(array_filter(array_keys($service_types), 'servcheck_uses_tls'))); ?>;
+	var servcheck_checkcert_unset = false;
 	var servcheck_test_help = <?php print json_encode($servcheck_help_test, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 
 	$(function() {
@@ -589,6 +589,9 @@ function servcheck_data_edit(): void {
 			width: msWidth
 		});
 
+		// A type without TLS is stored with Check Certificate off, which is not the user's choice
+		servcheck_checkcert_unset = !servcheck_tls_types.includes($('#type').val());
+
 		setTest();
 	});
 
@@ -617,6 +620,12 @@ function servcheck_data_edit(): void {
 		$('#row_cred_id').hide();
 
 		$('#specific_help').html(servcheck_test_help[test_type]);
+
+		// Turn Check Certificate on the first time such a test changes to a TLS type
+		if (servcheck_checkcert_unset && servcheck_tls_types.includes(test_type)) {
+			$('#checkcert').prop('checked', true);
+			servcheck_checkcert_unset = false;
+		}
 
 		switch(category) {
 			case 'web':

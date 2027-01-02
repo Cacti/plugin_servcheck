@@ -120,10 +120,9 @@ function mail_try(array $test): array {
 					return $results;
 				}
 
-				$data .= read_response($fp); // welcome banner
+				servcheck_mail_reply($data, read_response($fp), 'the connection', '220'); // welcome banner
 
-				send($fp, 'EHLO servcheck.cacti.net');
-				$data .= read_response($fp); // ehlo
+				servcheck_mail_smtp_hello($fp, 'servcheck.cacti.net', $data);
 
 				send($fp, 'QUIT');
 				fclose($fp);
@@ -140,18 +139,12 @@ function mail_try(array $test): array {
 					servcheck_mail_cert_expiry($fp, $results);
 				}
 
-				$data .= read_response($fp); // welcome banner
+				servcheck_mail_reply($data, read_response($fp), 'the connection', '220'); // welcome banner
 				servcheck_debug('Welcome banner: ' . $data);
 
 				if ($test['cred_id'] > 0) {
-					send($fp, 'EHLO localhost');
-					$data .= read_response($fp);
-					send($fp, 'AUTH LOGIN');
-					$data .= read_response($fp);
-					send($fp, base64_encode(($credential['username'] ?? '')));
-					$data .= read_response($fp);
-					send($fp, base64_encode(($credential['password'] ?? '')));
-					$data .= read_response($fp); // message after login
+					$hello = servcheck_mail_smtp_hello($fp, 'localhost', $data);
+					servcheck_mail_smtp_login($fp, $hello, $credential, $data);
 
 					servcheck_debug('All data returned: ' . $data);
 				} else {
@@ -169,22 +162,12 @@ function mail_try(array $test): array {
 					return $results;
 				}
 
-				$data .= read_response($fp); // welcome banner
+				servcheck_mail_reply($data, read_response($fp), 'the connection', '220'); // welcome banner
 
-				send($fp, 'EHLO servcheck.cacti.net');
-				$data .= read_response($fp); // ehlo
+				servcheck_mail_smtp_hello($fp, 'servcheck.cacti.net', $data);
 
 				send($fp, 'STARTTLS');
-				$xdata = read_response($fp); // starttls respond
-
-				if (!str_starts_with($xdata, '220')) {
-					$results['result'] = 'error';
-					$results['error']  = 'Server refused STARTTLS command';
-
-					return $results;
-				}
-
-				$data .= $xdata;
+				servcheck_mail_reply($data, read_response($fp), 'STARTTLS', '220');
 
 				if (!servcheck_mail_enable_crypto($fp)) {
 					$results['result'] = 'error';
@@ -198,18 +181,10 @@ function mail_try(array $test): array {
 				}
 
 				// we need ehlo again
-				send($fp, 'EHLO servcheck.cacti.net');
-				$data .= read_response($fp);
+				$hello = servcheck_mail_smtp_hello($fp, 'servcheck.cacti.net', $data);
 
 				if ($test['cred_id'] > 0) {
-					send($fp, 'AUTH LOGIN');
-					$data .= read_response($fp);
-
-					send($fp, base64_encode(($credential['username'] ?? '')));
-					$data .= read_response($fp);
-
-					send($fp, base64_encode(($credential['password'] ?? '')));
-					$data .= read_response($fp);
+					servcheck_mail_smtp_login($fp, $hello, $credential, $data);
 
 					servcheck_debug('Data returned after EHLO: ' . $data);
 				} else {
@@ -235,13 +210,14 @@ function mail_try(array $test): array {
 					servcheck_mail_cert_expiry($fp, $results);
 				}
 
-				$data .= servcheck_mail_read($fp); // welcome banner
+				$greeting = servcheck_mail_read($fp);
+				servcheck_mail_reply($data, $greeting, 'the connection', '* OK', '* PREAUTH'); // welcome banner
 
 				if ($service == 'imaptls') {
 					servcheck_debug('Trying STARTTLS');
 
 					send($fp, 'A002 STARTTLS');
-					$data .= read_response_imap($fp, 'A002');
+					servcheck_mail_reply($data, read_response_imap($fp, 'A002'), 'STARTTLS', 'A002 OK');
 
 					if (!servcheck_mail_enable_crypto($fp)) {
 						$results['result'] = 'error';
@@ -256,25 +232,14 @@ function mail_try(array $test): array {
 				}
 
 				if ($test['cred_id'] > 0) {
-					if (stripos($data, 'auth=plain') !== false) {
-						servcheck_debug('Trying to authenticate - method=plain');
-						send($fp, 'A010 AUTHENTICATE PLAIN');
-						$data .= read_response_imap($fp, 'A010');
-						send($fp, base64_encode("\0" . ($credential['username'] ?? '') . "\0" . ($credential['password'] ?? '')));
-						$data .= read_response_imap($fp);
-					} elseif (stripos($data, 'auth=login') !== false) {
-						servcheck_debug('Trying to authenticate - method=login');
-						send($fp, 'A010 AUTHENTICATE LOGIN');
-						$data .= read_response_imap($fp, 'A010');
-						send($fp, base64_encode(($credential['username'] ?? '')));
-						$data .= read_response_imap($fp);
-						send($fp, base64_encode(($credential['password'] ?? '')));
-						$data .= read_response_imap($fp);
+					// after PREAUTH the session is logged in already
+					if (!str_starts_with((string) $greeting, '* PREAUTH')) {
+						servcheck_mail_imap_login($fp, $credential, $data);
 					}
 
 					servcheck_debug('Reading messages');
 					send($fp, 'A020 SELECT INBOX');
-					$data .= read_response_imap($fp, 'A020');
+					servcheck_mail_reply($data, read_response_imap($fp, 'A020'), 'SELECT INBOX', 'A020 OK');
 				}
 
 				send($fp, 'A1000 LOGOUT');
@@ -292,7 +257,7 @@ function mail_try(array $test): array {
 					return $results;
 				}
 
-				$data .= servcheck_mail_read($fp); // welcome banner
+				servcheck_mail_reply($data, servcheck_mail_read($fp), 'the connection', '+OK'); // welcome banner
 
 				if ($service == 'pop3s' && ($test['checkcert'] || $test['certexpirenotify'])) {
 					servcheck_mail_cert_expiry($fp, $results);
@@ -301,8 +266,8 @@ function mail_try(array $test): array {
 				if ($service == 'pop3tls') {
 					servcheck_debug('Trying STARTTLS');
 
-					send($fp, 'A002 STARTTLS');
-					$data .= servcheck_mail_read($fp);
+					send($fp, 'STLS');
+					servcheck_mail_reply($data, servcheck_mail_read($fp), 'STARTTLS', '+OK');
 
 					if (!servcheck_mail_enable_crypto($fp)) {
 						$results['result'] = 'error';
@@ -319,13 +284,13 @@ function mail_try(array $test): array {
 				if ($test['cred_id'] > 0) {
 					servcheck_debug('Trying to authenticate');
 					send($fp, 'USER ' . ($credential['username'] ?? ''));
-					$data .= servcheck_mail_read($fp);
+					servcheck_mail_reply($data, servcheck_mail_read($fp), 'the login', '+OK');
 					send($fp, 'PASS ' . ($credential['password'] ?? ''));
-					$data .= servcheck_mail_read($fp);
+					servcheck_mail_reply($data, servcheck_mail_read($fp), 'the login', '+OK');
 
 					servcheck_debug('Reading number of messages');
 					send($fp, 'STAT');
-					$data .= servcheck_mail_read($fp);
+					servcheck_mail_reply($data, servcheck_mail_read($fp), 'STAT', '+OK');
 				}
 
 				send($fp, 'QUIT');
@@ -340,6 +305,7 @@ function mail_try(array $test): array {
 		}
 	} catch (\RuntimeException $e) {
 		$results['error'] = $e->getMessage();
+		$results['data']  = str_replace(["'", '\\'], [''], $data);
 
 		return $results;
 	} finally {
@@ -497,6 +463,136 @@ function servcheck_mail_cert_expiry($fp, array &$results): void {
 }
 
 /**
+ * Adds a server reply to the returned data and checks that the server accepted
+ * the step it answers. A refused step is a failed check.
+ *
+ * @param string       $data     The returned data, extended with the reply (by
+ *                               reference).
+ * @param string|false $reply    The reply, or false when there is none.
+ * @param string       $step     What the reply answers, for the error text.
+ * @param string       $accepted The accepted starts of the reply's last line.
+ *
+ * @return void
+ *
+ * @throws \RuntimeException When the server refused the step.
+ */
+function servcheck_mail_reply(string &$data, $reply, string $step, string ...$accepted): void {
+	$data .= $reply;
+
+	$lines = explode("\n", trim((string) $reply));
+	$last  = trim((string) end($lines));
+
+	// a reply ends with a full line, and an SMTP reply with one that has no "-" after the code
+	if ($last === '' || !str_ends_with((string) $reply, "\n") || preg_match('/^\d{3}-/', $last)) {
+		throw new \RuntimeException('Mail server closed the connection');
+	}
+
+	foreach ($accepted as $start) {
+		if (stripos($last, $start) === 0) {
+			return;
+		}
+	}
+
+	throw new \RuntimeException('Mail server refused ' . $step . ': ' . preg_replace('/[^\x20-\x7e]/', '?', $last));
+}
+
+/**
+ * Introduces the check to an SMTP server, with HELO when it does not know EHLO.
+ *
+ * @param resource $fp   The connected mail socket.
+ * @param string   $name The name to introduce the check with.
+ * @param string   $data The returned data (by reference).
+ *
+ * @return string The reply, which lists the extensions of the server.
+ */
+function servcheck_mail_smtp_hello($fp, string $name, string &$data): string {
+	send($fp, 'EHLO ' . $name);
+	$reply = read_response($fp);
+
+	if (preg_match('/^50[0-4] /', $reply)) {
+		$data .= $reply;
+
+		send($fp, 'HELO ' . $name);
+		$reply = read_response($fp);
+	}
+
+	servcheck_mail_reply($data, $reply, 'EHLO', '250');
+
+	return $reply;
+}
+
+/**
+ * Logs in to an SMTP server with AUTH LOGIN, or with AUTH PLAIN when the
+ * server offers only that one of the two.
+ *
+ * @param resource             $fp         The connected mail socket.
+ * @param string               $hello      The server's reply to EHLO.
+ * @param array<string, mixed> $credential The decrypted credential.
+ * @param string               $data       The returned data (by reference).
+ *
+ * @return void
+ */
+function servcheck_mail_smtp_login($fp, string $hello, array $credential, string &$data): void {
+	$username = $credential['username'] ?? '';
+	$password = $credential['password'] ?? '';
+
+	if (preg_match('/^250[ -]AUTH\b.*\bPLAIN\b/mi', $hello) && !preg_match('/^250[ -]AUTH\b.*\bLOGIN\b/mi', $hello)) {
+		send($fp, 'AUTH PLAIN ' . base64_encode("\0" . $username . "\0" . $password));
+	} else {
+		send($fp, 'AUTH LOGIN');
+		servcheck_mail_reply($data, read_response($fp), 'the login', '334');
+		send($fp, base64_encode($username));
+		servcheck_mail_reply($data, read_response($fp), 'the login', '334');
+		send($fp, base64_encode($password));
+	}
+
+	servcheck_mail_reply($data, read_response($fp), 'the login', '235');
+}
+
+/**
+ * Logs in to an IMAP server with the first supported method that the server
+ * offers. The capabilities are requested here, because a greeting may leave
+ * them out and they can change when TLS starts.
+ *
+ * @param resource             $fp         The connected mail socket.
+ * @param array<string, mixed> $credential The decrypted credential.
+ * @param string               $data       The returned data (by reference).
+ *
+ * @return void
+ *
+ * @throws \RuntimeException When the server offers no supported method.
+ */
+function servcheck_mail_imap_login($fp, array $credential, string &$data): void {
+	$username = $credential['username'] ?? '';
+	$password = $credential['password'] ?? '';
+
+	send($fp, 'A005 CAPABILITY');
+	$capability = read_response_imap($fp, 'A005');
+	servcheck_mail_reply($data, $capability, 'CAPABILITY', 'A005 OK');
+
+	if (stripos($capability, 'auth=plain') !== false) {
+		servcheck_debug('Trying to authenticate - method=plain');
+		send($fp, 'A010 AUTHENTICATE PLAIN');
+		servcheck_mail_reply($data, read_response_imap($fp, 'A010'), 'the login', '+');
+		send($fp, base64_encode("\0" . $username . "\0" . $password));
+	} elseif (stripos($capability, 'auth=login') !== false) {
+		servcheck_debug('Trying to authenticate - method=login');
+		send($fp, 'A010 AUTHENTICATE LOGIN');
+		servcheck_mail_reply($data, read_response_imap($fp, 'A010'), 'the login', '+');
+		send($fp, base64_encode($username));
+		servcheck_mail_reply($data, read_response_imap($fp, 'A010'), 'the login', '+');
+		send($fp, base64_encode($password));
+	} elseif (stripos($capability, 'logindisabled') === false) {
+		servcheck_debug('Trying to authenticate - command login');
+		send($fp, 'A010 LOGIN "' . addcslashes($username, '"\\') . '" "' . addcslashes($password, '"\\') . '"');
+	} else {
+		throw new \RuntimeException('Mail server offers no supported login method');
+	}
+
+	servcheck_mail_reply($data, read_response_imap($fp, 'A010'), 'the login', 'A010 OK');
+}
+
+/**
  * Reads a mail response line and reports read timeouts as test failures.
  *
  * @param resource $fp The connected socket.
@@ -562,20 +658,20 @@ function read_response($fp): string {
 
 /**
  * Reads lines from the mail server's socket stream until a line tagged
- * with the given IMAP command tag is seen, since for IMAP we need more
+ * with the given IMAP command tag, or a "+" line that asks for more input,
+ * is seen, since for IMAP we need more
  * complicated function - each command and response begins with XXX tag
  * rather than a fixed numeric status code. Called from mail_try() to
  * read an IMAP server's tagged response.
  *
  * @param resource $fp  The open socket stream to the mail server.
  * @param string   $tag The IMAP command tag to look for at the start of
- *                      a line; defaults to 'A001'.
+ *                      a line.
  *
  * @return string The accumulated response text.
  */
-function read_response_imap($fp, string $tag = 'A001'): string {
+function read_response_imap($fp, string $tag): string {
 	$response = '';
-	stream_set_timeout($fp, 2);
 
 	while (!feof($fp)) {
 		$line = servcheck_mail_read($fp);
@@ -586,7 +682,7 @@ function read_response_imap($fp, string $tag = 'A001'): string {
 
 		$response .= $line;
 
-		if (str_starts_with($line, $tag)) {
+		if (str_starts_with($line, $tag) || str_starts_with($line, '+')) {
 			break;
 		}
 	}

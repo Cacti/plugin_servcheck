@@ -2,6 +2,17 @@
 
 --- develop ---
 
+* issue#195: Report REST API and DNS over HTTPS checks as an error when the server answers with an HTTP status of 400 or higher, not only 404, and HTTP and HTTPS checks with Requires Authentication when the status is an error other than 401, also if the search string is found. After the upgrade, a check whose server answers with such a status changes from Up to Down. For these checks, a response with the maintenance search string stays Up. For a page that is expected to answer 401, use an HTTP or HTTPS check with Requires Authentication
+* issue#195: Look for the maintenance search string also when a search string is set and not found, as the form says, instead of sending a search alert
+* issue#195: Show the number of an HTTP status without a description, for example `429` or `520`, in the notification mail instead of an empty HTTP Code and a PHP warning in the log
+* issue#195: Save the result and the state of a check before the notification mail is sent and the Status Change Command is started, and do neither when the state cannot be saved. A reply larger than the database accepts made both repeat on each run, or no mail was sent when the Trigger was above one. Store at most 64 KB of a reply, and stop the download of a cURL check at 10 MB; a search string after that point is not found, which the result and the log then say. A process that ends between saving and mailing loses that mail and command
+* issue#195: Follow the redirects of a REST API check only on the same server (same scheme, host and port, or from http to https on the same host), so that a key, login or cookie is not sent to another server. After the upgrade, a check whose data URL redirects to another server changes from Up to Down and names that server; enter the final address as the data URL
+* issue#195: Send a DNS over HTTPS query to `/resolve` or `/dns-query` instead of a path with two slashes, which some servers refuse
+* issue#195: Use the stored OAuth2 token of a REST API check until it expires instead of logging in for each run, and log in again when the server no longer accepts it
+* issue#195: Report a mail check as an error when the server refuses the connection, STARTTLS, the login or the mailbox, and show the reply of the server, instead of accepting any answer. After the upgrade, a check with a wrong user or password, or whose server answers for example `421` or `554`, changes from Up to Down
+* issue#195: Report a mail check as an error when the server closes the connection in the middle of a reply
+* issue#195: Complete the IMAP login on servers that offer `AUTH=PLAIN` or `AUTH=LOGIN`, use the `LOGIN` command where neither is offered, and use `AUTH PLAIN` on SMTP servers that do not offer `LOGIN`
+* issue#195: Start TLS on POP3 servers with the `STLS` command, so POP3 STARTTLS checks work
 * issue#191: Keep the Intropage, dashboard and transport tests independent of Pest execution order
 * issue#193: Store the certificate expiry date and the date of the last expiry notification correctly when Cacti's date display format is not `Y-m-d`, so the expiry mail is sent once for each interval instead of on every poller run, and the log history and dashboard show the expiry date
 * issue#193: Send a certificate expiry mail only when the check has read a certificate, read the certificate of REST API checks over HTTPS, and keep the certificate expiration option only for test types that use TLS

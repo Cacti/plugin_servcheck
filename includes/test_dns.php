@@ -83,44 +83,7 @@ function dns_try(array $test): array {
 
 		servcheck_debug('Result is ' . $results['data']);
 
-		// If we have set a failed search string, then ignore the normal searches and only alert on it
-		if ($test['search_failed'] != '') {
-			servcheck_debug('Processing search_failed');
-
-			if (str_contains($results['data'], $test['search_failed'])) {
-				servcheck_debug('Search failed string success');
-				$results['result']        = 'ok';
-				$results['result_search'] = 'failed ok';
-
-				return $results;
-			}
-		}
-
-		servcheck_debug('Processing search');
-
-		if ($test['search'] != '') {
-			if (str_contains($results['data'], $test['search'])) {
-				servcheck_debug('Search string success');
-				$results['result_search'] = 'ok';
-
-				return $results;
-			} else {
-				$results['result_search'] = 'not ok';
-
-				return $results;
-			}
-		}
-
-		if ($test['search_maint'] != '') {
-			servcheck_debug('Processing search maint');
-
-			if (str_contains($results['data'], $test['search_maint'])) {
-				servcheck_debug('Search maint string success');
-				$results['result_search'] = 'maint ok';
-
-				return $results;
-			}
-		}
+		$results = servcheck_evaluate_search($test, $results['data'], $results);
 	}
 
 	return $results;
@@ -182,7 +145,7 @@ function doh_try(array $test): array {
 		$test['hostname'] .= ':' . $service_types_ports[$test['type']];
 	}
 
-	$url = 'https://' . $test['hostname'] . '/' . $test['dns_query'];
+	$url = 'https://' . $test['hostname'] . '/' . ltrim($test['dns_query'], '/');
 
 	servcheck_debug('Final url is ' . $url);
 
@@ -233,14 +196,15 @@ function doh_try(array $test): array {
 
 	servcheck_debug('Executing curl request');
 
-	$data            = curl_exec($process);
-	$data            = str_replace(["'", '\\'], [''], (string) $data);
+	[$data, $errno, $results['truncated']] = servcheck_curl_fetch($process);
+
+	$data            = str_replace(["'", '\\'], [''], $data);
 	$results['data'] = $data;
 
 	// Get information regarding a specific transfer, cert info too
 	$results['options'] = curl_getinfo($process);
 
-	$results['curl_return'] = curl_errno($process);
+	$results['curl_return'] = $errno;
 	$connection_error       = curl_error($process);
 
 	servcheck_debug('cURL error: ' . $results['curl_return']);
@@ -259,14 +223,13 @@ function doh_try(array $test): array {
 		return $results;
 	}
 
-	if ($test['type'] == 'web_http' || $test['type'] == 'web_https') {
-		// not found?
-		if ($results['options']['http_code'] == 404) {
-			$results['result'] = 'error';
-			$results['error']  = '404 - Not found';
+	$http_error = servcheck_http_error($results['options']['http_code'], $test, $data);
 
-			return $results;
-		}
+	if ($http_error != '') {
+		$results['result'] = 'error';
+		$results['error']  = $http_error;
+
+		return $results;
 	}
 
 	if (empty($results['data'])) {

@@ -628,6 +628,87 @@ function servcheck_run_test(array $test, bool $force): void {
 		}
 	}
 
+	servcheck_debug('Updating Statistics');
+
+	$usage_end = getrusage();
+
+	if ($usage_end === false) {
+		$usage_end = array_fill_keys(['ru_utime.tv_sec', 'ru_utime.tv_usec', 'ru_stime.tv_sec', 'ru_stime.tv_usec'], 0);
+	}
+
+	$user_cpu  = ($usage_end['ru_utime.tv_sec'] + $usage_end['ru_utime.tv_usec']) - ($usage_start['ru_utime.tv_sec'] + $usage_start['ru_utime.tv_usec']);
+	$sys_cpu   = ($usage_end['ru_stime.tv_sec'] + $usage_end['ru_stime.tv_usec']) - ($usage_start['ru_stime.tv_sec'] + $usage_start['ru_stime.tv_usec']);
+
+	if ($results['curl']) {
+		$results['curl_return'] ??= 'N/A';
+
+		$curl  = 'HTTP code: ' . $results['options']['http_code'] . ', DNS time: ' . round($results['options']['namelookup_time'], 3) . ', ';
+		$curl .= 'Conn. time: ' . round($results['options']['connect_time'],3) . ', Redir. time: ' . round($results['options']['redirect_time'], 3) . ', ';
+		$curl .= 'Redir. count: ' . $results['options']['redirect_time'] . ', ';
+		$curl .= 'Speed: ' . $results['options']['speed_download'] . ', CURL code: ' . $results['curl_return'];
+	} else {
+		$curl = 'N/A';
+	}
+
+	$results['data'] ??= '';
+
+	$error = mb_substr($results['error'], 0, 256, 'UTF-8'); // size of the column
+
+	if ($test['new_notify_expire']) {
+		$exp_notify = date('Y-m-d H:i:s');
+	} else {
+		$exp_notify = db_fetch_cell_prepared('SELECT last_exp_notify
+			FROM plugin_servcheck_test
+			WHERE id = ?',
+			[$test['id']]);
+	}
+
+	$saved = db_execute_prepared('UPDATE plugin_servcheck_test
+		SET triggered = ?, triggered_duration = ?, failures = ?, last_check = ?, last_exp_notify = ?,
+		stats_ok = ?, stats_bad = ?, last_returned_data = ?, last_duration = ?,
+		last_result = ?, last_result_search = ?, last_attempt = ?, last_error = ?,
+		cpu_user = ?, cpu_system = ?,
+		memory = ?
+		WHERE id = ?',
+		[$test['triggered'], $test['triggered_duration'], $test['failures'], date('Y-m-d H:i:s', $results['time']), $exp_notify,
+			$test['stats_ok'], $test['stats_bad'], mb_strcut($results['data'], 0, 65535, 'UTF-8'), $results['duration'],
+			$results['result'], $results['result_search'], $results['x'], $error,
+			$user_cpu / 1E6, $sys_cpu / 1E6,
+			memory_get_peak_usage(true) / 1024 / 1024,
+			$test['id']
+		]
+	);
+
+	// without the saved state, the next run would send the same mail and start the same command again
+	if (!$saved) {
+		cacti_log('ERROR: Cannot save the result of test ' . $test['name'] . ', no notification is sent', false, 'SERVCHECK');
+
+		return;
+	}
+
+	db_execute_prepared('INSERT INTO plugin_servcheck_log
+		(test_id, duration, last_check, cert_expire, result, error, result_search,
+		curl_response, attempt, cpu_user, cpu_system, memory, returned_data_size)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+		[$test['id'], $results['duration'], date('Y-m-d H:i:s', $results['time']), $save_exp,
+			$results['result'], $error, $results['result_search'], $curl, $results['x'],
+			$user_cpu / 1E6,
+			$sys_cpu / 1E6,
+			memory_get_peak_usage(true) / 1024 / 1024,
+			strlen($results['data'])
+		]
+	);
+
+	$retention = servcheck_log_retention();
+
+	if ($retention > 0) {
+		servcheck_debug('Deletion of logs from this test older than ' . $retention . ' days');
+
+		db_execute_prepared('DELETE FROM plugin_servcheck_log
+			WHERE test_id = ? AND last_check < now() - INTERVAL ? day',
+			[$test['id'], $retention]);
+	}
+
 	if ($test['notify_result'] || $test['notify_search'] || $test['notify_duration'] || $test['notify_certificate']) {
 		if (read_config_option('servcheck_disable_notification') == 'on') {
 			cacti_log('Notifications are disabled, notification will not send for test ' . $test['name'], false, 'SERVCHECK');
@@ -669,78 +750,6 @@ function servcheck_run_test(array $test, bool $force): void {
 	} else {
 		servcheck_debug('Nothing triggered');
 	}
-
-	servcheck_debug('Updating Statistics');
-
-	$usage_end = getrusage();
-
-	if ($usage_end === false) {
-		$usage_end = array_fill_keys(['ru_utime.tv_sec', 'ru_utime.tv_usec', 'ru_stime.tv_sec', 'ru_stime.tv_usec'], 0);
-	}
-
-	$user_cpu  = ($usage_end['ru_utime.tv_sec'] + $usage_end['ru_utime.tv_usec']) - ($usage_start['ru_utime.tv_sec'] + $usage_start['ru_utime.tv_usec']);
-	$sys_cpu   = ($usage_end['ru_stime.tv_sec'] + $usage_end['ru_stime.tv_usec']) - ($usage_start['ru_stime.tv_sec'] + $usage_start['ru_stime.tv_usec']);
-
-	if ($results['curl']) {
-		$results['curl_return'] ??= 'N/A';
-
-		$curl  = 'HTTP code: ' . $results['options']['http_code'] . ', DNS time: ' . round($results['options']['namelookup_time'], 3) . ', ';
-		$curl .= 'Conn. time: ' . round($results['options']['connect_time'],3) . ', Redir. time: ' . round($results['options']['redirect_time'], 3) . ', ';
-		$curl .= 'Redir. count: ' . $results['options']['redirect_time'] . ', ';
-		$curl .= 'Speed: ' . $results['options']['speed_download'] . ', CURL code: ' . $results['curl_return'];
-	} else {
-		$curl = 'N/A';
-	}
-
-	$results['data'] ??= '';
-
-	db_execute_prepared('INSERT INTO plugin_servcheck_log
-		(test_id, duration, last_check, cert_expire, result, error, result_search,
-		curl_response, attempt, cpu_user, cpu_system, memory, returned_data_size)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-		[$test['id'], $results['duration'], date('Y-m-d H:i:s', $results['time']), $save_exp,
-			$results['result'], $results['error'], $results['result_search'], $curl, $results['x'],
-			$user_cpu / 1E6,
-			$sys_cpu / 1E6,
-			memory_get_peak_usage(true) / 1024 / 1024,
-			strlen($results['data'])
-		]
-	);
-
-	if ($test['new_notify_expire']) {
-		$exp_notify = date('Y-m-d H:i:s');
-	} else {
-		$exp_notify = db_fetch_cell_prepared('SELECT last_exp_notify
-			FROM plugin_servcheck_test
-			WHERE id = ?',
-			[$test['id']]);
-	}
-
-	db_execute_prepared('UPDATE plugin_servcheck_test
-		SET triggered = ?, triggered_duration = ?, failures = ?, last_check = ?, last_exp_notify = ?,
-		stats_ok = ?, stats_bad = ?, last_returned_data = ?, last_duration = ?,
-		last_result = ?, last_result_search = ?, last_attempt = ?, last_error = ?,
-		cpu_user = ?, cpu_system = ?,
-		memory = ?
-		WHERE id = ?',
-		[$test['triggered'], $test['triggered_duration'], $test['failures'], date('Y-m-d H:i:s', $results['time']), $exp_notify,
-			$test['stats_ok'], $test['stats_bad'], $results['data'], $results['duration'],
-			$results['result'], $results['result_search'], $results['x'], $results['error'],
-			$user_cpu / 1E6, $sys_cpu / 1E6,
-			memory_get_peak_usage(true) / 1024 / 1024,
-			$test['id']
-		]
-	);
-
-	$retention = servcheck_log_retention();
-
-	if ($retention > 0) {
-		servcheck_debug('Deletion of logs from this test older than ' . $retention . ' days');
-
-		db_execute_prepared('DELETE FROM plugin_servcheck_log
-			WHERE test_id = ? AND last_check < now() - INTERVAL ? day',
-			[$test['id'], $retention]);
-	}
 }
 
 /**
@@ -761,14 +770,8 @@ function servcheck_run_test(array $test, bool $force): void {
  * @return void Sends (or aggregates) the notification email(s); returns
  *              early without sending when the test has no configured
  *              notification recipients.
- *
- * @global array $httperrors Map of HTTP status codes to their
- *                           descriptions, used in the notification
- *                           message body.
  */
 function plugin_servcheck_send_notification(array $results, array $test, array $last_log): void {
-	global $httperrors;
-
 	$e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 
 	$notify_list    = [];
@@ -848,7 +851,7 @@ function plugin_servcheck_send_notification(array $results, array $test, array $
 		}
 
 		if (isset($results['options']['http_code']) && $results['options']['http_code'] != 0) {
-			$message[0]['text'] .= '<tr><td>HTTP Code:</td><td>' . $httperrors[$results['options']['http_code']] . '</td></tr>' . PHP_EOL;
+			$message[0]['text'] .= '<tr><td>HTTP Code:</td><td>' . servcheck_http_status_text((int) $results['options']['http_code']) . '</td></tr>' . PHP_EOL;
 		}
 
 		if (isset($results['curl_response'])) {

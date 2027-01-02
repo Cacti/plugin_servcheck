@@ -91,6 +91,20 @@ SSH_COMMAND runs a remote command. SSH_SFTP lists a remote directory. Both use t
 REST API (Basic, API key, OAuth2/Bearer token and Cookie based authentication) - send the request with the selected
 authentication and return the response
 
+An HTTP status of 400 or higher is an error for HTTP, HTTPS, REST API and DOH tests. For a page that must answer 401,
+use an HTTP or HTTPS test with **Requires Authentication** checked; every other error status is still an error there.
+A REST API or DOH response that contains the maintenance search string is not an error, whatever its status. The same
+applies to an HTTP or HTTPS test with **Requires Authentication**.
+
+A REST API test follows a redirect only on the same server (same scheme, host and port, or from http to https on the
+same host). A redirect to another server is reported as an error, because the credential must not be sent there. Enter
+the final address as the data URL.
+
+At most 10 MB of a reply are read by the tests that use cURL, and the first 64 KB are stored. When a search string is
+not found in a longer reply, the result and the log say so.
+
+For all tests, the maintenance search string is looked for when the search string is empty or not found.
+
 Tests are managed under **Management > Service Checker**. The tabs on that page list the tests, CA certificates,
 proxies, credentials and Curl return codes. Grant the **Service Check Admin** realm to users who need to manage them.
 
@@ -171,8 +185,9 @@ Recommendation for tests with download -  please download only small not binary 
 
 Default Libcurl build doesn't compile all services. You have to compile again for SMB, LDAP, ...
 
-For POP3 and IMAP tests is better insert correct username and password. Without credentials,
-curl can will return incorrect result.
+For POP3 and IMAP tests is better insert correct username and password. Without credentials, the test only
+shows that the server accepts connections. A mail test fails when the server refuses the connection, STARTTLS,
+the login or, for POP3 and IMAP, access to the mailbox; the error holds the server's reply.
 
 SCP is in insecure mode - doesn't check SSH server key!
 

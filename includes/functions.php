@@ -36,6 +36,9 @@ if (!defined('SERVCHECK_CIPHER_GCM')) {
 	define('SERVCHECK_UPGRADE_LEVEL', '1');
 }
 
+// the largest response of a cURL check in bytes
+const SERVCHECK_MAX_DOWNLOAD = 10485760;
+
 /**
  * Renders this plugin's shared tab bar (service checks, REST API,
  * credentials, proxies, CAs, etc.), adding a 'Log History' or 'Graphs'
@@ -716,8 +719,9 @@ function servcheck_load_credential(array $test, &$cred, &$credential, &$error): 
  * Centralises the pattern evaluation shared by every service-check runner.
  *
  * If a failed-search string is configured it takes precedence; otherwise the
- * expected search string, and finally the maintenance search string, are
- * checked. When none are configured the result array is returned unchanged.
+ * expected search string is checked, and the maintenance search string when
+ * the expected one is not found. When none are configured the result array is
+ * returned unchanged.
  *
  * @param array  $test    The plugin_servcheck_test row holding the search
  *                        strings ('search_failed', 'search', 'search_maint').
@@ -746,13 +750,11 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 			servcheck_debug('Search string success');
 			$results['result_search'] = 'ok';
 
-			return $results;
-		} else {
-			servcheck_debug('String not found');
-			$results['result_search'] = 'not ok';
-
-			return $results;
+			return servcheck_note_unsearched($test, $results, ['search_failed']);
 		}
+
+		servcheck_debug('String not found');
+		$results['result_search'] = 'not ok';
 	}
 
 	if ($test['search_maint'] != '') {
@@ -762,8 +764,28 @@ function servcheck_evaluate_search(array $test, string $data, array $results): a
 			servcheck_debug('Search maint string success');
 			$results['result_search'] = 'maint ok';
 
-			return $results;
+			return servcheck_note_unsearched($test, $results, ['search_failed']);
 		}
+	}
+
+	return servcheck_note_unsearched($test, $results, ['search_failed', 'search', 'search_maint']);
+}
+
+/**
+ * Says in the result and in the log that a search string was not found in a
+ * response that was longer than the part that was read.
+ *
+ * @param array<string, mixed> $test     The plugin_servcheck_test row.
+ * @param array<string, mixed> $results  The result; 'truncated' is set when a part was not read.
+ * @param string[]             $searched The search string fields that were not found.
+ *
+ * @return array<string, mixed> The result.
+ */
+function servcheck_note_unsearched(array $test, array $results, array $searched): array {
+	if (!empty($results['truncated']) && implode('', array_intersect_key($test, array_flip($searched))) != '') {
+		$results['error'] .= ', only the first ' . (SERVCHECK_MAX_DOWNLOAD / 1048576) . ' MB were searched';
+
+		cacti_log('WARNING: Only the first ' . (SERVCHECK_MAX_DOWNLOAD / 1048576) . ' MB of the reply of test ' . $test['name'] . ' were searched, a search string was not found there', false, 'SERVCHECK');
 	}
 
 	return $results;
@@ -813,6 +835,94 @@ function servcheck_curl_base_options(array $test, string $user_agent, string $ca
 		CURLOPT_TIMEOUT        => $test['duration_trigger'] > 0 ? ($test['duration_trigger'] + 2) : read_config_option('servcheck_test_max_duration'),
 		CURLOPT_CAINFO         => $ca_info,
 	];
+}
+
+/**
+ * Runs a cURL request and returns the response. A response that is larger
+ * than SERVCHECK_MAX_DOWNLOAD is stopped there; the part received so far is
+ * used, and that is not an error.
+ *
+ * @param \CurlHandle $process The prepared request.
+ *
+ * @return array{string, int, bool} The headers with the body, the cURL error number, 0 when there was
+ *                                  none, and whether the response was longer.
+ */
+function servcheck_curl_fetch(\CurlHandle $process): array {
+	$data = '';
+
+	curl_setopt($process, CURLOPT_WRITEFUNCTION, static function ($process, string $part) use (&$data): int {
+		$part  = substr($part, 0, SERVCHECK_MAX_DOWNLOAD - strlen($data));
+		$data .= $part;
+
+		return strlen($part); // less than received ends the transfer
+	});
+
+	curl_exec($process);
+
+	$errno     = curl_errno($process);
+	$truncated = $errno == CURLE_WRITE_ERROR && strlen($data) == SERVCHECK_MAX_DOWNLOAD;
+
+	return [$data, $truncated ? 0 : $errno, $truncated];
+}
+
+/**
+ * Whether a redirect stays on the server that a credential is meant for: the
+ * same scheme, host and port, or from http to https on the same host.
+ *
+ * @param string $from The address of the request.
+ * @param string $to   The address of the redirect.
+ *
+ * @return bool
+ */
+function servcheck_same_server(string $from, string $to): bool {
+	[$from, $to] = array_map(static function (string $url): array {
+		$parts  = parse_url($url) ?: [];
+		$scheme = strtolower($parts['scheme'] ?? '');
+
+		return [strtolower($parts['host'] ?? ''), $scheme, $parts['port'] ?? ($scheme == 'https' ? 443 : 80)];
+	}, [$from, $to]);
+
+	return $from[0] != '' && ($from === $to || ($from[0] === $to[0] && $from[1] == 'http' && $to[1] == 'https'));
+}
+
+/**
+ * Names the error an HTTP status stands for. Used by the HTTP based
+ * service-check runners, so that each one treats the same statuses as errors.
+ * A maintenance page often has status 503, so a response with the
+ * maintenance search string is not an error.
+ *
+ * @param int                  $status The HTTP status of the last response.
+ * @param array<string, mixed> $test   The plugin_servcheck_test row, for its search strings.
+ * @param string               $data   The response.
+ *
+ * @return string The error, or an empty string when there is none.
+ */
+function servcheck_http_error(int $status, array $test, string $data): string {
+	if ($status >= 400 && servcheck_evaluate_search($test, $data, ['result_search' => ''])['result_search'] == 'maint ok') {
+		return '';
+	}
+
+	if ($status == 404) {
+		return '404 - Not found';
+	}
+
+	return $status >= 400 ? 'The requested URL returned error: ' . $status : '';
+}
+
+/**
+ * Describes an HTTP status in a notification mail. A status without a known
+ * description is shown as its number.
+ *
+ * @param int $status The HTTP status of the response.
+ *
+ * @return string The description.
+ *
+ * @global array $httperrors Map of HTTP status codes to their descriptions.
+ */
+function servcheck_http_status_text(int $status): string {
+	global $httperrors;
+
+	return $httperrors[$status] ?? (string) $status;
 }
 
 /**
